@@ -348,7 +348,7 @@ const PRU16_SEED_DATA = {
   ],
 
   users: [
-    { id: 1, username: 'admin', password: 'admin123', name: 'Super Administrator', email: 'admin@ph.gov.my', role: 'super_admin', avatar: 'SA' },
+    { id: 1, username: 'admin', password: 'admin123', name: 'WRPH Kenanga', email: 'wrphkenanga@gmail.com', role: 'super_admin', avatar: 'SA' },
     { id: 2, username: 'leadership', password: 'lead123', name: 'Pengerusi PH', email: 'pengerusi@ph.gov.my', role: 'leadership', avatar: 'PH' },
     { id: 3, username: 'owner', password: 'owner123', name: 'Pengarah Operasi', email: 'operasi@ph.gov.my', role: 'project_owner', avatar: 'PO' },
     { id: 4, username: 'operator', password: 'op123', name: 'Ketua Jentera', email: 'jentera@ph.gov.my', role: 'operator', avatar: 'KJ' },
