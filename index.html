@@ -8,8 +8,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/styles.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="js/seed-data.js"></script>
-<script src="js/database.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/supabase-database.js"></script>
 </head>
 <body>
 
@@ -35,7 +35,7 @@
         <label for="loginPassword">Kata Laluan</label>
         <input type="password" id="loginPassword" placeholder="Masukkan kata laluan" autocomplete="off">
       </div>
-      <button type="submit" class="btn-login" id="loginBtn">
+      <button type="button" class="btn-login" id="loginBtn">
         <span>🔐</span> Log Masuk
       </button>
     </form>
@@ -138,7 +138,6 @@
       </div>
     </header>
     <div class="page-content" id="pageContent">
-      <!-- Dynamic content rendered here -->
       <div class="loading-spinner"><div class="spinner"></div></div>
     </div>
   </main>
@@ -152,7 +151,7 @@
 
 <script>
 // ============================================================
-// Global helper functions
+// Global state & helpers
 // ============================================================
 const state = { currentUser: null };
 let chartInstances = {};
@@ -168,54 +167,46 @@ function showToast(type, title, message) {
 }
 
 function showModal(title, bodyHtml, footerHtml, width) {
-  const container = document.getElementById('modalContainer');
-  container.innerHTML = `
+  document.getElementById('modalContainer').innerHTML = `
     <div class="modal-overlay" onclick="closeModal()">
       <div class="modal" style="${width ? 'max-width:'+width : ''}" onclick="event.stopPropagation()">
-        <div class="modal-header">
-          <h3>${title}</h3>
-          <button class="modal-close" onclick="closeModal()">&times;</button>
-        </div>
+        <div class="modal-header"><h3>${title}</h3><button class="modal-close" onclick="closeModal()">&times;</button></div>
         <div class="modal-body">${bodyHtml}</div>
         ${footerHtml ? '<div class="modal-footer">'+footerHtml+'</div>' : ''}
       </div>
     </div>`;
 }
 
-function closeModal() {
-  document.getElementById('modalContainer').innerHTML = '';
-}
+function closeModal() { document.getElementById('modalContainer').innerHTML = ''; }
 
-function confirmAction(message, callback) {
-  showModal('Sahkan Tindakan', `<p>${message}</p>`,
-    `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-danger btn-sm" onclick="closeModal();callback();">Ya, Sahkan</button>`);
-  // Override for callback
-  const footer = document.querySelector('.modal-footer');
-  if (footer) {
-    footer.querySelectorAll('button')[1].onclick = function() { closeModal(); callback(); };
-  }
-}
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
+function escapeHtml(str) { if (!str) return ''; return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function statusLabel(status) {
-  const labels = {
-    not_started: 'Belum Mula', in_progress: 'Sedang Berjalan', pending_approval: 'Menunggu Kelulusan',
-    completed: 'Selesai', delayed: 'Terlewat', on_hold: 'Ditangguhkan'
-  };
+  const labels = { not_started:'Belum Mula', in_progress:'Sedang Berjalan', pending_approval:'Menunggu Kelulusan', completed:'Selesai', delayed:'Terlewat', on_hold:'Ditangguhkan' };
   return labels[status] || status;
 }
 
-function statusBadge(status) {
-  return `<span class="status-badge status-${status}"><span class="status-dot"></span>${statusLabel(status)}</span>`;
-}
+function statusBadge(status) { return `<span class="status-badge status-${status}"><span class="status-dot"></span>${statusLabel(status)}</span>`; }
 
 function progressBar(pct, label) {
   const cls = pct >= 75 ? 'high' : pct >= 40 ? 'medium' : 'low';
   return `<div class="progress-bar"><div class="progress-bar-fill ${cls}" style="width:${pct}%"></div></div><div class="progress-text">${label || pct + '%'}</div>`;
+}
+
+function timeAgo(date) {
+  const seconds = Math.floor((new Date() - new Date(date)) / 1000);
+  if (seconds < 60) return 'baru sahaja';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} minit lalu`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} hari lalu`;
+  return new Date(date).toLocaleDateString('ms-MY');
+}
+
+function showLoading() {
+  document.getElementById('pageContent').innerHTML = '<div class="loading-spinner"><div class="spinner"></div></div>';
 }
 
 // ============================================================
@@ -225,45 +216,49 @@ function navigate(route, params) {
   window.location.hash = route + (params ? '/' + params : '');
 }
 
-function handleRoute() {
+async function handleRoute() {
   const hash = window.location.hash.slice(1) || 'dashboard';
   const parts = hash.split('/');
   const route = parts[0];
   const param = parts.slice(1).join('/');
   
-  // Update sidebar
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   const navItem = document.querySelector(`.nav-item[data-route="${route}"]`);
   if (navItem) navItem.classList.add('active');
   
-  // Route
-  switch(route) {
-    case 'dashboard': renderDashboard(); break;
-    case 'operations': renderOperations(); break;
-    case 'operation': renderOperationDetail(parseInt(param)); break;
-    case 'programmes': renderProgrammes(); break;
-    case 'field-reports': renderFieldReports(); break;
-    case 'kpi-monitoring': renderKPIMonitoring(); break;
-    case 'social-media': renderSocialMedia(); break;
-    case 'analytics': renderAnalytics(); break;
-    case 'reports': renderReports(); break;
-    case 'notifications': renderNotifications(); break;
-    case 'users': renderUsers(); break;
-    case 'settings': renderSettings(); break;
-    default: renderDashboard();
+  showLoading();
+  
+  try {
+    switch(route) {
+      case 'dashboard': await renderDashboard(); break;
+      case 'operations': await renderOperations(); break;
+      case 'operation': await renderOperationDetail(parseInt(param)); break;
+      case 'programmes': await renderProgrammes(); break;
+      case 'field-reports': await renderFieldReports(); break;
+      case 'kpi-monitoring': await renderKPIMonitoring(); break;
+      case 'social-media': await renderSocialMedia(); break;
+      case 'analytics': await renderAnalytics(); break;
+      case 'reports': await renderReports(); break;
+      case 'notifications': await renderNotifications(); break;
+      case 'users': await renderUsers(); break;
+      case 'settings': await renderSettings(); break;
+      default: await renderDashboard();
+    }
+  } catch(e) {
+    console.error('Route error:', e);
+    document.getElementById('pageContent').innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><h3>Ralat</h3><p>${escapeHtml(e.message || 'Gagal memuatkan halaman')}</p><button class="btn btn-primary btn-sm mt-2" onclick="navigate('dashboard')">Kembali ke Dashboard</button></div>`;
   }
   
-  updateNotifBadge();
+  await updateNotifBadge();
 }
 
 // ============================================================
 // LOGIN
 // ============================================================
-document.getElementById('loginForm').addEventListener('submit', function(e) {
-  e.preventDefault();
+document.getElementById('loginBtn').addEventListener('click', async function() {
   const username = document.getElementById('loginUsername').value.trim();
   const password = document.getElementById('loginPassword').value.trim();
-  const btn = document.getElementById('loginBtn');
+  const btn = this;
   const errorDiv = document.getElementById('loginError');
   
   if (!username || !password) {
@@ -274,20 +269,20 @@ document.getElementById('loginForm').addEventListener('submit', function(e) {
   
   btn.disabled = true;
   btn.innerHTML = '⏳ Sedang log masuk...';
+  errorDiv.style.display = 'none';
   
-  setTimeout(() => {
-    const result = db.authenticate(username, password);
+  try {
+    const result = await db.authenticate(username, password);
     if (result) {
       state.currentUser = result.user;
       document.getElementById('loginPage').style.display = 'none';
       document.getElementById('appContainer').style.display = 'flex';
       
-      // Update sidebar user
       document.getElementById('sidebarAvatar').textContent = result.user.avatar || result.user.name.charAt(0);
       document.getElementById('sidebarUserName').textContent = result.user.name;
       document.getElementById('sidebarUserRole').textContent = result.user.role.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
       
-      handleRoute();
+      await handleRoute();
       showToast('success', 'Log Masuk Berjaya', `Selamat datang, ${result.user.name}`);
     } else {
       errorDiv.textContent = 'Nama pengguna atau kata laluan tidak sah.';
@@ -295,17 +290,27 @@ document.getElementById('loginForm').addEventListener('submit', function(e) {
       btn.disabled = false;
       btn.innerHTML = '🔐 Log Masuk';
     }
-  }, 500);
+  } catch(e) {
+    errorDiv.textContent = 'Ralat sambungan: ' + (e.message || 'Gagal menyambung ke pangkalan data');
+    errorDiv.style.display = 'block';
+    btn.disabled = false;
+    btn.innerHTML = '🔐 Log Masuk';
+  }
+});
+
+// Also handle Enter key
+document.getElementById('loginForm').addEventListener('submit', function(e) {
+  e.preventDefault();
+  document.getElementById('loginBtn').click();
 });
 
 function confirmLogout() {
-  showModal('Log Keluar', 'Anda pasti ingin log keluar?',
-    `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-     <button class="btn btn-danger btn-sm" onclick="closeModal();doLogout();">Log Keluar</button>`);
+  showModal('Log Keluar', '<p>Anda pasti ingin log keluar?</p>',
+    '<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-danger btn-sm" onclick="closeModal();doLogout();">Log Keluar</button>');
 }
 
-function doLogout() {
-  if (state.currentUser) db.logout(state.currentUser.username);
+async function doLogout() {
+  if (state.currentUser) await db.logout(state.currentUser.username);
   state.currentUser = null;
   document.getElementById('appContainer').style.display = 'none';
   document.getElementById('loginPage').style.display = 'flex';
@@ -317,143 +322,58 @@ function doLogout() {
 // ============================================================
 // DASHBOARD
 // ============================================================
-function renderDashboard() {
-  const container = document.getElementById('pageContent');
-  const stats = db.getDashboardStats();
+async function renderDashboard() {
+  const stats = await db.getDashboardStats();
+  const deadlines = await db.getUpcomingDeadlines(6);
+  const activities = await db.getRecentActivities(15);
+  
+  document.getElementById('pageTitle').textContent = 'Dashboard';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#">Dashboard</a>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Dashboard Eksekutif</h2>
-      <p>Gambaran keseluruhan operasi PRU16 Pakatan Harapan</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="window.location.reload()">🔄 Segarkan</button>
-    </div>
+    <div><h2>Dashboard Eksekutif</h2><p>Gambaran keseluruhan operasi PRU16 Pakatan Harapan</p></div>
+    <div class="page-actions"><button class="btn btn-primary btn-sm" onclick="navigate('dashboard')">🔄 Segarkan</button></div>
   </div>
-  
   <div class="kpi-grid">
-    <div class="kpi-card primary">
-      <div class="kpi-label">Jumlah Operasi</div>
-      <div class="kpi-value">${stats.total}</div>
-      <div class="kpi-subtitle">4 Bahagian Operasi</div>
-    </div>
-    <div class="kpi-card info">
-      <div class="kpi-label">Sedang Berjalan</div>
-      <div class="kpi-value">${stats.active}</div>
-      <div class="kpi-subtitle">Operasi aktif</div>
-    </div>
-    <div class="kpi-card success">
-      <div class="kpi-label">Selesai</div>
-      <div class="kpi-value">${stats.completed}</div>
-      <div class="kpi-subtitle">${stats.total > 0 ? Math.round(stats.completed/stats.total*100) : 0}% daripada jumlah</div>
-    </div>
-    <div class="kpi-card warning">
-      <div class="kpi-label">Belum Mula</div>
-      <div class="kpi-value">${stats.pending}</div>
-      <div class="kpi-subtitle">Menunggu tindakan</div>
-    </div>
-    <div class="kpi-card danger">
-      <div class="kpi-label">Terlewat / Ditangguh</div>
-      <div class="kpi-value">${stats.delayed + stats.on_hold}</div>
-      <div class="kpi-subtitle">Perlu perhatian segera</div>
-    </div>
-    <div class="kpi-card orange">
-      <div class="kpi-label">Tiada Operator</div>
-      <div class="kpi-value">${stats.noOperator}</div>
-      <div class="kpi-subtitle">Operasi tanpa pelaksana</div>
-    </div>
-    <div class="kpi-card purple">
-      <div class="kpi-label">Purata Kemajuan</div>
-      <div class="kpi-value">${stats.avgProgress}%</div>
-      <div class="kpi-subtitle">Keseluruhan sistem</div>
-    </div>
-    <div class="kpi-card danger">
-      <div class="kpi-label">Perlu Perhatian</div>
-      <div class="kpi-value">${stats.needsAttention}</div>
-      <div class="kpi-subtitle">Operasi kritikal</div>
-    </div>
+    <div class="kpi-card primary"><div class="kpi-label">Jumlah Operasi</div><div class="kpi-value">${stats.total}</div><div class="kpi-subtitle">4 Bahagian Operasi</div></div>
+    <div class="kpi-card info"><div class="kpi-label">Sedang Berjalan</div><div class="kpi-value">${stats.active}</div><div class="kpi-subtitle">Operasi aktif</div></div>
+    <div class="kpi-card success"><div class="kpi-label">Selesai</div><div class="kpi-value">${stats.completed}</div><div class="kpi-subtitle">${stats.total > 0 ? Math.round(stats.completed/stats.total*100) : 0}% daripada jumlah</div></div>
+    <div class="kpi-card warning"><div class="kpi-label">Belum Mula</div><div class="kpi-value">${stats.pending}</div><div class="kpi-subtitle">Menunggu tindakan</div></div>
+    <div class="kpi-card danger"><div class="kpi-label">Terlewat / Ditangguh</div><div class="kpi-value">${stats.delayed + stats.on_hold}</div><div class="kpi-subtitle">Perlu perhatian segera</div></div>
+    <div class="kpi-card orange"><div class="kpi-label">Tiada Operator</div><div class="kpi-value">${stats.noOperator}</div><div class="kpi-subtitle">Operasi tanpa pelaksana</div></div>
+    <div class="kpi-card purple"><div class="kpi-label">Purata Kemajuan</div><div class="kpi-value">${stats.avgProgress}%</div><div class="kpi-subtitle">Keseluruhan sistem</div></div>
+    <div class="kpi-card danger"><div class="kpi-label">Perlu Perhatian</div><div class="kpi-value">${stats.needsAttention}</div><div class="kpi-subtitle">Operasi kritikal</div></div>
   </div>
-
   <div class="grid-2-1">
-    <div class="card">
-      <div class="card-header"><h3>Kemajuan Mengikut Bahagian</h3></div>
-      <div class="card-body">
-        <div class="chart-container"><canvas id="divChart"></canvas></div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>Status Operasi</h3></div>
-      <div class="card-body">
-        <div class="chart-container"><canvas id="statusChart"></canvas></div>
-      </div>
-    </div>
+    <div class="card"><div class="card-header"><h3>Kemajuan Mengikut Bahagian</h3></div><div class="card-body"><div class="chart-container"><canvas id="divChart"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><h3>Status Operasi</h3></div><div class="card-body"><div class="chart-container"><canvas id="statusChart"></canvas></div></div></div>
   </div>
-
   <div class="grid-2 mt-4">
-    <div class="card">
-      <div class="card-header"><h3>Deadline Terdekat</h3></div>
-      <div class="card-body">`;
+    <div class="card"><div class="card-header"><h3>Deadline Terdekat</h3></div><div class="card-body">`;
   
-  const deadlines = db.getUpcomingDeadlines(6);
   if (deadlines.length > 0) {
     deadlines.forEach(d => {
       const cls = d.daysRemaining <= 0 ? 'urgent' : d.daysRemaining <= 30 ? 'warning' : 'normal';
       const dateObj = new Date(d.taqwim);
-      html += `
-        <div class="deadline-item">
-          <div class="deadline-date ${cls}">
-            <span class="day">${String(dateObj.getDate()).padStart(2,'0')}</span>
-            <span class="month">${dateObj.toLocaleString('ms',{month:'short'})}</span>
-          </div>
-          <div style="flex:1">
-            <div style="font-weight:500;color:var(--gray-800);">${escapeHtml(d.name)}</div>
-            <div style="font-size:12px;color:var(--gray-500);">${d.operator_name || 'Tiada pelaksana'} ${d.daysRemaining > 0 ? '· '+d.daysRemaining+' hari lagi' : '· LEPAS DEADLINE'}</div>
-          </div>
-          ${statusBadge(d.status)}
-        </div>`;
+      html += `<div class="deadline-item"><div class="deadline-date ${cls}"><span class="day">${String(dateObj.getDate()).padStart(2,'0')}</span><span class="month">${dateObj.toLocaleString('ms',{month:'short'})}</span></div><div style="flex:1"><div style="font-weight:500;color:var(--gray-800);">${escapeHtml(d.name)}</div><div style="font-size:12px;color:var(--gray-500);">${d.operator_name || 'Tiada pelaksana'} ${d.daysRemaining > 0 ? '· '+d.daysRemaining+' hari lagi' : '· LEPAS DEADLINE'}</div></div>${statusBadge(d.status)}</div>`;
     });
   } else {
     html += `<div class="empty-state"><div class="empty-icon">📅</div><h3>Tiada deadline</h3><p>Tiada operasi dengan tarikh taqwim yang ditetapkan.</p></div>`;
   }
   
-  html += `
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>Aktiviti Terkini</h3></div>
-      <div class="card-body" style="max-height:350px;overflow-y:auto;">`;
+  html += `</div></div>
+    <div class="card"><div class="card-header"><h3>Aktiviti Terkini</h3></div><div class="card-body" style="max-height:350px;overflow-y:auto;"><ul class="activity-feed">`;
   
-  const activities = db.getRecentActivities(15);
-  if (activities.length > 0) {
-    html += `<ul class="activity-feed">`;
-    activities.forEach(a => {
-      const icons = { status_change: '🔄', kpi_update: '📊', field_report: '📝', programme: '📅', evidence: '📎', audit: '📋' };
-      const ago = timeAgo(new Date(a.timestamp));
-      html += `
-        <li class="activity-item">
-          <div class="activity-icon" style="background:var(--gray-100);">${icons[a.type] || '📌'}</div>
-          <div class="activity-content">
-            <div class="activity-description">${escapeHtml(a.description)}</div>
-            <div class="activity-meta">${escapeHtml(a.user)} · ${ago}</div>
-          </div>
-        </li>`;
-    });
-    html += `</ul>`;
-  } else {
-    html += `<div class="empty-state"><div class="empty-icon">📭</div><h3>Tiada aktiviti</h3><p>Belum ada aktiviti direkodkan.</p></div>`;
-  }
+  activities.forEach(a => {
+    const icons = { status_change:'🔄', kpi_update:'📊', field_report:'📝', programme:'📅', evidence:'📎', audit:'📋' };
+    html += `<li class="activity-item"><div class="activity-icon" style="background:var(--gray-100);">${icons[a.type]||'📌'}</div><div class="activity-content"><div class="activity-description">${escapeHtml(a.description)}</div><div class="activity-meta">${escapeHtml(a.user)} · ${timeAgo(a.timestamp)}</div></div></li>`;
+  });
   
-  html += `
-      </div>
-    </div>
-  </div>`;
+  html += `</ul></div></div></div>`;
   
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Dashboard';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#">Dashboard</a>';
+  document.getElementById('pageContent').innerHTML = html;
   
-  // Render charts
   setTimeout(() => {
     renderDivisionChart(stats);
     renderStatusChart(stats);
@@ -463,166 +383,103 @@ function renderDashboard() {
 function renderDivisionChart(stats) {
   const canvas = document.getElementById('divChart');
   if (!canvas) return;
-  if (chartInstances.divChart) { chartInstances.divChart.destroy(); }
-  
+  if (chartInstances.divChart) chartInstances.divChart.destroy();
   chartInstances.divChart = new Chart(canvas, {
     type: 'bar',
     data: {
-      labels: stats.divisionStats.map(d => d.division_name.replace('OPERASI ', '')),
-      datasets: [{
-        label: 'Kemajuan (%)',
-        data: stats.divisionStats.map(d => d.progress),
-        backgroundColor: ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'],
-        borderRadius: 4,
-        borderSkipped: false
-      }]
+      labels: stats.divisionStats.map(d => d.division_name.replace('OPERASI ','')),
+      datasets: [{ label:'Kemajuan (%)', data: stats.divisionStats.map(d => d.progress), backgroundColor:['#3b82f6','#8b5cf6','#10b981','#f59e0b'], borderRadius:4, borderSkipped:false }]
     },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false }
-      },
-      scales: {
-        y: { beginAtZero: true, max: 100, ticks: { callback: v => v+'%' } }
-      }
-    }
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true,max:100,ticks:{callback:v=>v+'%'}}} }
   });
 }
 
 function renderStatusChart(stats) {
   const canvas = document.getElementById('statusChart');
   if (!canvas) return;
-  if (chartInstances.statusChart) { chartInstances.statusChart.destroy(); }
-  
+  if (chartInstances.statusChart) chartInstances.statusChart.destroy();
   const data = stats.statusCounts;
-  const labels = ['Belum Mula', 'Sedang Berjalan', 'Menunggu', 'Selesai', 'Terlewat', 'Ditangguh'];
+  const labels = ['Belum Mula','Sedang Berjalan','Menunggu','Selesai','Terlewat','Ditangguh'];
   const values = [data.not_started, data.in_progress, data.pending_approval, data.completed, data.delayed, data.on_hold];
-  const colors = ['#9ca3af', '#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#f97316'];
-  
-  // Filter zero values
-  const filtered = labels.map((l,i) => ({label:l, value:values[i], color:colors[i]})).filter(d => d.value > 0);
-  
+  const colors = ['#9ca3af','#3b82f6','#f59e0b','#10b981','#ef4444','#f97316'];
+  const filtered = labels.map((l,i) => ({label:l,value:values[i],color:colors[i]})).filter(d => d.value > 0);
   chartInstances.statusChart = new Chart(canvas, {
     type: 'doughnut',
-    data: {
-      labels: filtered.map(d => d.label),
-      datasets: [{
-        data: filtered.map(d => d.value),
-        backgroundColor: filtered.map(d => d.color),
-        borderWidth: 2,
-        borderColor: '#fff'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'bottom', labels: { padding: 12, font: { size: 11 } } }
-      }
-    }
+    data: { labels: filtered.map(d=>d.label), datasets:[{ data:filtered.map(d=>d.value), backgroundColor:filtered.map(d=>d.color), borderWidth:2, borderColor:'#fff' }] },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom',labels:{padding:12,font:{size:11}}}} }
   });
-}
-
-function timeAgo(date) {
-  const seconds = Math.floor((new Date() - date) / 1000);
-  if (seconds < 60) return 'baru sahaja';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} minit lalu`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} jam lalu`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} hari lalu`;
-  return date.toLocaleDateString('ms-MY');
 }
 
 // ============================================================
 // OPERATIONS LIST
 // ============================================================
-function renderOperations() {
-  const container = document.getElementById('pageContent');
-  const ops = db.getOperations();
+async function renderOperations() {
+  const ops = await db.getOperations();
+  const divisions = await db.getDivisions();
+  
+  document.getElementById('pageTitle').textContent = 'Operasi';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Operasi</span>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Senarai Operasi PRU16</h2>
-      <p>${ops.length} operasi · 4 bahagian</p>
-    </div>
+    <div><h2>Senarai Operasi PRU16</h2><p>${ops.length} operasi · 4 bahagian</p></div>
     <div class="page-actions">
       <button class="btn btn-primary btn-sm" onclick="showAddOperation()">+ Tambah Operasi</button>
       <button class="btn btn-secondary btn-sm" onclick="exportOperationsCSV()">📥 Eksport CSV</button>
     </div>
   </div>
-  
   <div class="filters-bar">
     <input class="filter-input" id="opsSearch" placeholder="🔍 Cari operasi..." oninput="filterOperations()">
     <select class="filter-select" id="opsDivisionFilter" onchange="filterOperations()">
       <option value="">Semua Bahagian</option>
-      ${db.getDivisions().map(d => `<option value="${d.id}">${d.name}</option>`).join('')}
+      ${divisions.map(d => `<option value="${d.id}">${d.name}</option>`).join('')}
     </select>
     <select class="filter-select" id="opsStatusFilter" onchange="filterOperations()">
       <option value="">Semua Status</option>
-      <option value="not_started">Belum Mula</option>
-      <option value="in_progress">Sedang Berjalan</option>
-      <option value="pending_approval">Menunggu Kelulusan</option>
-      <option value="completed">Selesai</option>
-      <option value="delayed">Terlewat</option>
-      <option value="on_hold">Ditangguhkan</option>
+      <option value="not_started">Belum Mula</option><option value="in_progress">Sedang Berjalan</option><option value="pending_approval">Menunggu Kelulusan</option>
+      <option value="completed">Selesai</option><option value="delayed">Terlewat</option><option value="on_hold">Ditangguhkan</option>
     </select>
     <span style="font-size:13px;color:var(--gray-500);" id="opsCount">${ops.length} operasi</span>
   </div>
-  
   <div class="table-container">
-    <table class="data-table" id="opsTable">
-      <thead>
-        <tr>
-          <th>Bil.</th>
-          <th>Bahagian</th>
-          <th>Kempen</th>
-          <th>Operasi</th>
-          <th>Project Owner</th>
-          <th>Operator</th>
-          <th>Status</th>
-          <th>Progress</th>
-          <th>Taqwim</th>
-          <th>Tindakan</th>
-        </tr>
-      </thead>
+    <table class="data-table">
+      <thead><tr><th>Bil.</th><th>Bahagian</th><th>Kempen</th><th>Operasi</th><th>Project Owner</th><th>Operator</th><th>Status</th><th>Progress</th><th>Taqwim</th><th>Tindakan</th></tr></thead>
       <tbody id="opsTableBody">`;
   
   ops.forEach(op => {
-    html += `
-      <tr id="op-row-${op.id}">
-        <td>${op.id}</td>
-        <td><span style="font-size:12px;">${escapeHtml(op.division_name)}</span></td>
-        <td><span style="font-size:12px;color:var(--gray-500);">${escapeHtml(op.campaign_name)}</span></td>
-        <td><a class="cell-link" onclick="navigate('operation',${op.id})">${escapeHtml(op.name)}</a></td>
-        <td><span style="font-size:13px;">${escapeHtml(op.project_owner_name || '')}</span></td>
-        <td><span style="font-size:13px;">${escapeHtml(op.operator_name || '')}</span></td>
-        <td>${statusBadge(op.status)}</td>
-        <td style="min-width:120px;">${progressBar(op.progress)}</td>
-        <td style="font-size:13px;">${op.taqwim || '-'}</td>
-        <td>
-          <button class="btn btn-ghost btn-sm" onclick="navigate('operation',${op.id})" title="Lihat">👁️</button>
-          <button class="btn btn-ghost btn-sm" onclick="editOperation(${op.id})" title="Edit">✏️</button>
-        </td>
-      </tr>`;
+    html += `<tr>
+      <td>${op.id}</td>
+      <td><span style="font-size:12px;">${escapeHtml(op.division_name)}</span></td>
+      <td><span style="font-size:12px;color:var(--gray-500);">${escapeHtml(op.campaign_name)}</span></td>
+      <td><a class="cell-link" onclick="navigate('operation',${op.id})">${escapeHtml(op.name)}</a></td>
+      <td><span style="font-size:13px;">${escapeHtml(op.project_owner_name || '')}</span></td>
+      <td><span style="font-size:13px;">${escapeHtml(op.operator_name || '')}</span></td>
+      <td>${statusBadge(op.status)}</td>
+      <td style="min-width:120px;">${progressBar(op.progress)}</td>
+      <td style="font-size:13px;">${op.taqwim || '-'}</td>
+      <td><button class="btn btn-ghost btn-sm" onclick="navigate('operation',${op.id})" title="Lihat">👁️</button><button class="btn btn-ghost btn-sm" onclick="editOperation(${op.id})" title="Edit">✏️</button></td>
+    </tr>`;
   });
   
   html += `</tbody></table></div>`;
-  
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Operasi';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Operasi</span>';
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function filterOperations() {
+let _cachedOperations = [];
+
+async function filterOperations() {
   const search = document.getElementById('opsSearch').value;
   const division = document.getElementById('opsDivisionFilter').value;
   const status = document.getElementById('opsStatusFilter').value;
   
-  const ops = db.getOperations({ search, division_id: division ? parseInt(division) : null, status: status || null });
+  const filters = {};
+  if (search) filters.search = search;
+  if (division) filters.division_id = parseInt(division);
+  if (status) filters.status = status;
+  
+  const ops = await db.getOperations(filters);
+  _cachedOperations = ops;
+  
   const tbody = document.getElementById('opsTableBody');
   document.getElementById('opsCount').textContent = ops.length + ' operasi';
   
@@ -637,10 +494,7 @@ function filterOperations() {
       <td>${statusBadge(op.status)}</td>
       <td style="min-width:120px;">${progressBar(op.progress)}</td>
       <td style="font-size:13px;">${op.taqwim || '-'}</td>
-      <td>
-        <button class="btn btn-ghost btn-sm" onclick="navigate('operation',${op.id})" title="Lihat">👁️</button>
-        <button class="btn btn-ghost btn-sm" onclick="editOperation(${op.id})" title="Edit">✏️</button>
-      </td>
+      <td><button class="btn btn-ghost btn-sm" onclick="navigate('operation',${op.id})">👁️</button><button class="btn btn-ghost btn-sm" onclick="editOperation(${op.id})">✏️</button></td>
     </tr>
   `).join('');
 }
@@ -648,10 +502,10 @@ function filterOperations() {
 // ============================================================
 // OPERATION DETAIL
 // ============================================================
-function renderOperationDetail(id) {
-  const op = db.getOperation(id);
+async function renderOperationDetail(id) {
+  const op = await db.getOperation(id);
   if (!op) {
-    document.getElementById('pageContent').innerHTML = `<div class="empty-state"><h3>Operasi tidak ditemui</h3></div>`;
+    document.getElementById('pageContent').innerHTML = `<div class="empty-state"><h3>Operasi tidak ditemui</h3><button class="btn btn-primary btn-sm mt-2" onclick="navigate('operations')">← Kembali</button></div>`;
     return;
   }
   
@@ -660,164 +514,69 @@ function renderOperationDetail(id) {
   
   let html = `
   <div class="detail-header">
-    <div class="detail-header-info">
-      <h2>${escapeHtml(op.name)}</h2>
-      <div class="meta-row">
-        <span>${escapeHtml(op.division_name)}</span>
-        <span>·</span>
-        <span>${escapeHtml(op.campaign_name)}</span>
-        <span>·</span>
-        ${statusBadge(op.status)}
-      </div>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="editOperation(${op.id})">✏️ Edit</button>
-      <button class="btn btn-secondary btn-sm" onclick="navigate('operations')">← Kembali</button>
-    </div>
+    <div class="detail-header-info"><h2>${escapeHtml(op.name)}</h2><div class="meta-row"><span>${escapeHtml(op.division_name)}</span><span>·</span><span>${escapeHtml(op.campaign_name)}</span><span>·</span>${statusBadge(op.status)}</div></div>
+    <div class="page-actions"><button class="btn btn-primary btn-sm" onclick="editOperation(${op.id})">✏️ Edit</button><button class="btn btn-secondary btn-sm" onclick="navigate('operations')">← Kembali</button></div>
   </div>
-  
   <div class="grid-2-1">
-    <div class="card">
-      <div class="card-header"><h3>Maklumat Operasi</h3></div>
-      <div class="card-body">
-        <div class="info-grid">
-          <div class="info-item">
-            <div class="info-label">Bahagian</div>
-            <div class="info-value">${escapeHtml(op.division_name)}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Kempen</div>
-            <div class="info-value">${escapeHtml(op.campaign_name)}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Project Owner</div>
-            <div class="info-value">${escapeHtml(op.project_owner_name || 'Belum ditetapkan')}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Operator</div>
-            <div class="info-value">${escapeHtml(op.operator_name || 'Belum ditetapkan')}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Wakil PKR</div>
-            <div class="info-value">${op.wakil_pkr || 'Belum diisi'}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Wakil DAP</div>
-            <div class="info-value">${op.wakil_dap || 'Belum diisi'}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Wakil AMANAH</div>
-            <div class="info-value">${op.wakil_amanah || 'Belum diisi'}</div>
-          </div>
-          <div class="info-item">
-            <div class="info-label">Taqwim</div>
-            <div class="info-value">${op.taqwim || 'Belum ditetapkan'}</div>
-          </div>
-        </div>
-        
-        <div style="margin-top:20px;">
-          <h4 style="font-size:14px;font-weight:600;margin-bottom:8px;">Objektif</h4>
-          <p style="color:var(--gray-600);font-size:14px;">${op.objectives || 'Tiada objektif ditetapkan.'}</p>
-        </div>
-        
-        <div style="margin-top:20px;">
-          <h4 style="font-size:14px;font-weight:600;margin-bottom:8px;">Kemajuan</h4>
-          ${progressBar(op.progress, `${op.progress}% selesai`)}
-        </div>
+    <div class="card"><div class="card-header"><h3>Maklumat Operasi</h3></div><div class="card-body">
+      <div class="info-grid">
+        <div class="info-item"><div class="info-label">Bahagian</div><div class="info-value">${escapeHtml(op.division_name)}</div></div>
+        <div class="info-item"><div class="info-label">Kempen</div><div class="info-value">${escapeHtml(op.campaign_name)}</div></div>
+        <div class="info-item"><div class="info-label">Project Owner</div><div class="info-value">${escapeHtml(op.project_owner_name || 'Belum ditetapkan')}</div></div>
+        <div class="info-item"><div class="info-label">Operator</div><div class="info-value">${escapeHtml(op.operator_name || 'Belum ditetapkan')}</div></div>
+        <div class="info-item"><div class="info-label">Wakil PKR</div><div class="info-value">${op.wakil_pkr || 'Belum diisi'}</div></div>
+        <div class="info-item"><div class="info-label">Wakil DAP</div><div class="info-value">${op.wakil_dap || 'Belum diisi'}</div></div>
+        <div class="info-item"><div class="info-label">Wakil AMANAH</div><div class="info-value">${op.wakil_amanah || 'Belum diisi'}</div></div>
+        <div class="info-item"><div class="info-label">Taqwim</div><div class="info-value">${op.taqwim || 'Belum ditetapkan'}</div></div>
       </div>
-    </div>
-    
+      <div style="margin-top:20px;"><h4 style="font-size:14px;font-weight:600;margin-bottom:8px;">Objektif</h4><p style="color:var(--gray-600);font-size:14px;">${op.objectives || 'Tiada objektif ditetapkan.'}</p></div>
+      <div style="margin-top:20px;"><h4 style="font-size:14px;font-weight:600;margin-bottom:8px;">Kemajuan</h4>${progressBar(op.progress, `${op.progress}% selesai`)}</div>
+    </div></div>
     <div>
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header"><h3>Status Kemaskini</h3></div>
-        <div class="card-body">
-          <div class="form-group">
-            <label>Kemas Kini Status</label>
-            <select class="form-control" id="detailStatus" onchange="updateDetailStatus(${op.id})">
-              <option value="not_started" ${op.status==='not_started'?'selected':''}>Belum Mula</option>
-              <option value="in_progress" ${op.status==='in_progress'?'selected':''}>Sedang Berjalan</option>
-              <option value="pending_approval" ${op.status==='pending_approval'?'selected':''}>Menunggu Kelulusan</option>
-              <option value="completed" ${op.status==='completed'?'selected':''}>Selesai</option>
-              <option value="delayed" ${op.status==='delayed'?'selected':''}>Terlewat</option>
-              <option value="on_hold" ${op.status==='on_hold'?'selected':''}>Ditangguhkan</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Peratus Kemajuan</label>
-            <input class="form-control" type="number" id="detailProgress" value="${op.progress}" min="0" max="100" onchange="updateDetailProgress(${op.id})">
-          </div>
-          <button class="btn btn-primary btn-sm" onclick="saveDetailQuick(${op.id})">💾 Simpan</button>
-        </div>
-      </div>
-      
-      <div class="card" style="margin-bottom:16px;">
-        <div class="card-header"><h3>Laporan Lapangan</h3></div>
-        <div class="card-body" style="max-height:200px;overflow-y:auto;">`;
+      <div class="card" style="margin-bottom:16px;"><div class="card-header"><h3>Status Kemaskini</h3></div><div class="card-body">
+        <div class="form-group"><label>Kemas Kini Status</label><select class="form-control" id="detailStatus">
+          <option value="not_started" ${op.status==='not_started'?'selected':''}>Belum Mula</option>
+          <option value="in_progress" ${op.status==='in_progress'?'selected':''}>Sedang Berjalan</option>
+          <option value="pending_approval" ${op.status==='pending_approval'?'selected':''}>Menunggu Kelulusan</option>
+          <option value="completed" ${op.status==='completed'?'selected':''}>Selesai</option>
+          <option value="delayed" ${op.status==='delayed'?'selected':''}>Terlewat</option>
+          <option value="on_hold" ${op.status==='on_hold'?'selected':''}>Ditangguhkan</option>
+        </select></div>
+        <div class="form-group"><label>Peratus Kemajuan</label><input class="form-control" type="number" id="detailProgress" value="${op.progress}" min="0" max="100"></div>
+        <button class="btn btn-primary btn-sm" onclick="saveDetailQuick(${op.id})">💾 Simpan</button>
+      </div></div>
+      <div class="card"><div class="card-header"><h3>Laporan Lapangan</h3></div><div class="card-body" style="max-height:200px;overflow-y:auto;">`;
   
   if (op.fieldReports && op.fieldReports.length > 0) {
     op.fieldReports.slice(-5).reverse().forEach(fr => {
-      html += `<div class="activity-item" style="padding:8px 0;">
-        <div class="activity-icon" style="background:var(--blue-light);font-size:12px;">📝</div>
-        <div class="activity-content">
-          <div class="activity-description" style="font-size:13px;">${escapeHtml(fr.activity_description || 'Laporan')}</div>
-          <div class="activity-meta">${fr.reported_by || 'Staf'} · ${fr.date || ''}</div>
-        </div>
-      </div>`;
+      html += `<div class="activity-item" style="padding:8px 0;"><div class="activity-icon" style="background:var(--blue-light);font-size:12px;">📝</div><div class="activity-content"><div class="activity-description" style="font-size:13px;">${escapeHtml(fr.activity_description || 'Laporan')}</div><div class="activity-meta">${fr.reported_by || 'Staf'} · ${fr.date || ''}</div></div></div>`;
     });
   } else {
     html += `<div style="text-align:center;padding:12px;color:var(--gray-400);font-size:13px;">Tiada laporan lapangan</div>`;
   }
   
-  html += `</div>
-        <div class="card-footer">
-          <button class="btn btn-ghost btn-sm" onclick="showAddFieldReport(${op.id})">+ Tambah Laporan</button>
-        </div>
-      </div>
-    </div>
-  </div>
+  html += `</div><div class="card-footer"><button class="btn btn-ghost btn-sm" onclick="showAddFieldReport(${op.id})">+ Tambah Laporan</button></div></div></div></div>`;
   
-  <!-- KPI Section -->
-  <div class="card mt-4">
-    <div class="card-header">
-      <h3>Petunjuk Prestasi Utama (KPI)</h3>
-      <button class="btn btn-primary btn-sm" onclick="showAddKPI(${op.id})">+ Tambah KPI</button>
-    </div>
-    <div class="card-body">`;
+  // KPI Section
+  html += `<div class="card mt-4"><div class="card-header"><h3>Petunjuk Prestasi Utama (KPI)</h3><button class="btn btn-primary btn-sm" onclick="showAddKPI(${op.id})">+ Tambah KPI</button></div><div class="card-body">`;
   
   if (op.kpis && op.kpis.length > 0) {
     html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">`;
     op.kpis.forEach(kpi => {
       const pct = kpi.achievement_pct || (kpi.target_value > 0 ? Math.round((kpi.actual_value || 0) / kpi.target_value * 100) : 0);
-      html += `<div class="kpi-item">
-        <div class="kpi-header">
-          <div>
-            <div class="kpi-name">${escapeHtml(kpi.name)}</div>
-            <div class="kpi-meta">${kpi.frequency || ''} · PIC: ${kpi.responsible_person || '-'}</div>
-          </div>
-          <button class="btn btn-ghost btn-sm" onclick="showSubmitKPI(${kpi.id})">📊 Kemaskini</button>
-        </div>
-        <div class="kpi-numbers">
-          <div class="num"><div class="num-value">${kpi.actual_value || 0}</div><div class="num-label">Pencapaian</div></div>
-          <div class="num"><div class="num-value" style="color:var(--gray-400);">${kpi.target_value}</div><div class="num-label">Sasaran</div></div>
-          <div class="num"><div class="num-value" style="color:${pct>=75?'var(--green)':pct>=40?'var(--yellow)':'var(--red)'};">${pct}%</div><div class="num-label">${kpi.unit || '%'}</div></div>
-        </div>
-        <div style="margin-top:8px;">${progressBar(pct)}</div>
-      </div>`;
+      html += `<div class="kpi-item"><div class="kpi-header"><div><div class="kpi-name">${escapeHtml(kpi.name)}</div><div class="kpi-meta">${kpi.frequency || ''} · PIC: ${kpi.responsible_person || '-'}</div></div><button class="btn btn-ghost btn-sm" onclick="showSubmitKPI(${kpi.id})">📊 Kemaskini</button></div>
+        <div class="kpi-numbers"><div class="num"><div class="num-value">${kpi.actual_value || 0}</div><div class="num-label">Pencapaian</div></div><div class="num"><div class="num-value" style="color:var(--gray-400);">${kpi.target_value}</div><div class="num-label">Sasaran</div></div><div class="num"><div class="num-value" style="color:${pct>=75?'var(--green)':pct>=40?'var(--yellow)':'var(--red)'};">${pct}%</div><div class="num-label">${kpi.unit || '%'}</div></div></div>
+        <div style="margin-top:8px;">${progressBar(pct)}</div></div>`;
     });
     html += `</div>`;
   } else {
     html += `<div class="empty-state"><div class="empty-icon">🎯</div><h3>Tiada KPI</h3><p>Belum ada petunjuk prestasi ditetapkan untuk operasi ini.</p><button class="btn btn-primary btn-sm mt-2" onclick="showAddKPI(${op.id})">+ Tetapkan KPI</button></div>`;
   }
   
-  html += `</div></div>
+  html += `</div></div>`;
   
-  <!-- Evidence -->
-  <div class="card mt-4">
-    <div class="card-header">
-      <h3>Dokumen & Bukti</h3>
-      <button class="btn btn-primary btn-sm" onclick="showAddEvidence(${op.id})">+ Muat Naik</button>
-    </div>
-    <div class="card-body">`;
+  // Evidence
+  html += `<div class="card mt-4"><div class="card-header"><h3>Dokumen & Bukti</h3><button class="btn btn-primary btn-sm" onclick="showAddEvidence(${op.id})">+ Muat Naik</button></div><div class="card-body">`;
   
   if (op.evidence && op.evidence.length > 0) {
     html += `<table class="data-table"><thead><tr><th>Dokumen</th><th>Jenis</th><th>Dimuat Naik Oleh</th><th>Tarikh</th></tr></thead><tbody>`;
@@ -830,52 +589,43 @@ function renderOperationDetail(id) {
   }
   
   html += `</div></div>`;
-  
-  const container = document.getElementById('pageContent');
-  container.innerHTML = html;
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function updateDetailStatus(id) {
-  const status = document.getElementById('detailStatus').value;
-  // Don't save until button click
-}
-
-function updateDetailProgress(id) {
-  // Don't save until button click
-}
-
-function saveDetailQuick(id) {
+async function saveDetailQuick(id) {
   const status = document.getElementById('detailStatus').value;
   const progress = parseInt(document.getElementById('detailProgress').value) || 0;
-  db.updateOperation(id, { status, progress });
+  await db.updateOperation(id, { status, progress });
   showToast('success', 'Disimpan', 'Status dan kemajuan telah dikemaskini.');
 }
 
 // ============================================================
 // ADD/EDIT OPERATION
 // ============================================================
-function showAddOperation() {
+async function showAddOperation() {
+  const divisions = await db.getDivisions();
+  const campaigns = await db.getCampaignTypes();
+  const owners = await db.getProjectOwners();
+  const operators = await db.getOperators();
+  
   showModal('Tambah Operasi Baru', `
     <div class="form-row">
       <div class="form-group"><label>Nama Operasi</label><input class="form-control" id="f_op_name" placeholder="Nama operasi"></div>
-      <div class="form-group"><label>Bahagian</label><select class="form-control" id="f_op_division">${db.getDivisions().map(d => `<option value="${d.id}">${d.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Bahagian</label><select class="form-control" id="f_op_division">${divisions.map(d => `<option value="${d.id}">${d.name}</option>`).join('')}</select></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label>Jenis Kempen</label><select class="form-control" id="f_op_campaign">${db.getCampaignTypes().map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select></div>
-      <div class="form-group"><label>Project Owner</label><select class="form-control" id="f_op_owner">${db.getProjectOwners().map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Jenis Kempen</label><select class="form-control" id="f_op_campaign">${campaigns.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Project Owner</label><select class="form-control" id="f_op_owner">${owners.map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label>Operator</label><select class="form-control" id="f_op_operator">${db.getOperators().map(o => `<option value="${o.id}">${o.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Operator</label><select class="form-control" id="f_op_operator">${operators.map(o => `<option value="${o.id}">${o.name}</option>`).join('')}</select></div>
       <div class="form-group"><label>Taqwim</label><input class="form-control" type="date" id="f_op_taqwim"></div>
     </div>
     <div class="form-group"><label>Objektif</label><textarea class="form-control" id="f_op_objectives" rows="3"></textarea></div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveNewOperation()">Simpan</button>
-  `);
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveNewOperation()">Simpan</button>`);
 }
 
-function saveNewOperation() {
+async function saveNewOperation() {
   const data = {
     name: document.getElementById('f_op_name').value,
     division_id: parseInt(document.getElementById('f_op_division').value),
@@ -887,27 +637,31 @@ function saveNewOperation() {
     status: 'not_started', progress: 0
   };
   if (!data.name) { showToast('error', 'Ralat', 'Nama operasi diperlukan.'); return; }
-  db.createOperation(data);
+  await db.createOperation(data);
   closeModal();
   showToast('success', 'Berjaya', 'Operasi baru telah ditambah.');
-  handleRoute();
+  await handleRoute();
 }
 
-function editOperation(id) {
-  const op = db.getOperation(id);
+async function editOperation(id) {
+  const op = await db.getOperation(id);
   if (!op) return;
+  const divisions = await db.getDivisions();
+  const campaigns = await db.getCampaignTypes();
+  const owners = await db.getProjectOwners();
+  const operators = await db.getOperators();
   
   showModal('Edit Operasi', `
     <div class="form-row">
       <div class="form-group"><label>Nama Operasi</label><input class="form-control" id="f_op_name" value="${escapeHtml(op.name)}"></div>
-      <div class="form-group"><label>Bahagian</label><select class="form-control" id="f_op_division">${db.getDivisions().map(d => `<option value="${d.id}" ${d.id===op.division_id?'selected':''}>${d.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Bahagian</label><select class="form-control" id="f_op_division">${divisions.map(d => `<option value="${d.id}" ${d.id===op.division_id?'selected':''}>${d.name}</option>`).join('')}</select></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label>Jenis Kempen</label><select class="form-control" id="f_op_campaign">${db.getCampaignTypes().map(c => `<option value="${c.id}" ${c.id===op.campaign_type_id?'selected':''}>${c.name}</option>`).join('')}</select></div>
-      <div class="form-group"><label>Project Owner</label><select class="form-control" id="f_op_owner">${db.getProjectOwners().map(p => `<option value="${p.id}" ${p.id===op.project_owner_id?'selected':''}>${p.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Jenis Kempen</label><select class="form-control" id="f_op_campaign">${campaigns.map(c => `<option value="${c.id}" ${c.id===op.campaign_type_id?'selected':''}>${c.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Project Owner</label><select class="form-control" id="f_op_owner">${owners.map(p => `<option value="${p.id}" ${p.id===op.project_owner_id?'selected':''}>${p.name}</option>`).join('')}</select></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label>Operator</label><select class="form-control" id="f_op_operator">${db.getOperators().map(o => `<option value="${o.id}" ${o.id===op.operator_id?'selected':''}>${o.name}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Operator</label><select class="form-control" id="f_op_operator">${operators.map(o => `<option value="${o.id}" ${o.id===op.operator_id?'selected':''}>${o.name}</option>`).join('')}</select></div>
       <div class="form-group"><label>Wakil PKR</label><input class="form-control" id="f_op_pkr" value="${escapeHtml(op.wakil_pkr)}"></div>
     </div>
     <div class="form-row">
@@ -926,13 +680,10 @@ function editOperation(id) {
       </select></div>
     </div>
     <div class="form-group"><label>Objektif</label><textarea class="form-control" id="f_op_objectives" rows="3">${escapeHtml(op.objectives||'')}</textarea></div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveEditOperation(${id})">Simpan</button>
-  `);
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveEditOperation(${id})">Simpan</button>`);
 }
 
-function saveEditOperation(id) {
+async function saveEditOperation(id) {
   const data = {
     name: document.getElementById('f_op_name').value,
     division_id: parseInt(document.getElementById('f_op_division').value),
@@ -947,14 +698,14 @@ function saveEditOperation(id) {
     objectives: document.getElementById('f_op_objectives').value
   };
   if (!data.name) { showToast('error', 'Ralat', 'Nama operasi diperlukan.'); return; }
-  db.updateOperation(id, data);
+  await db.updateOperation(id, data);
   closeModal();
   showToast('success', 'Berjaya', 'Operasi telah dikemaskini.');
-  handleRoute();
+  await handleRoute();
 }
 
-function exportOperationsCSV() {
-  const csv = db.operationsToCSV();
+async function exportOperationsCSV() {
+  const csv = await db.operationsToCSV();
   const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -966,277 +717,157 @@ function exportOperationsCSV() {
 // ============================================================
 // PROGRAMMES
 // ============================================================
-function renderProgrammes() {
-  const container = document.getElementById('pageContent');
-  const progs = db.getProgrammes();
+async function renderProgrammes() {
+  const progs = await db.getProgrammes();
+  const ops = await db.getOperations();
+  
+  document.getElementById('pageTitle').textContent = 'Program & Aktiviti';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Program & Aktiviti</span>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Program & Aktiviti</h2>
-      <p>Rekod program dan aktiviti lapangan</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="showAddProgramme()">+ Tambah Program</button>
-      <button class="btn btn-secondary btn-sm" onclick="toggleProgrammeView()">📅/📋</button>
-    </div>
+    <div><h2>Program & Aktiviti</h2><p>Rekod program dan aktiviti lapangan</p></div>
+    <div class="page-actions"><button class="btn btn-primary btn-sm" onclick="showAddProgramme()">+ Tambah Program</button></div>
   </div>
-  
   <div class="filters-bar">
     <select class="filter-select" id="progOpFilter" onchange="filterProgrammes()">
       <option value="">Semua Operasi</option>
-      ${db.getOperations().map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}
+      ${ops.map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}
     </select>
     <select class="filter-select" id="progStatusFilter" onchange="filterProgrammes()">
       <option value="">Semua Status</option>
-      <option value="planned">Dirancang</option>
-      <option value="in_progress">Sedang Berjalan</option>
-      <option value="completed">Selesai</option>
-      <option value="cancelled">Dibatalkan</option>
+      <option value="planned">Dirancang</option><option value="in_progress">Sedang Berjalan</option><option value="completed">Selesai</option><option value="cancelled">Dibatalkan</option>
     </select>
   </div>`;
   
   if (progs.length > 0) {
-    html += `<div class="table-container">
-      <table class="data-table">
-        <thead><tr><th>Program</th><th>Operasi</th><th>Lokasi</th><th>Tarikh</th><th>PIC</th><th>Status</th><th>Tindakan</th></tr></thead>
-        <tbody>`;
+    html += `<div class="table-container"><table class="data-table"><thead><tr><th>Program</th><th>Operasi</th><th>Lokasi</th><th>Tarikh</th><th>PIC</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>`;
     progs.forEach(p => {
-      html += `<tr>
-        <td><span style="font-weight:500;">${escapeHtml(p.title)}</span></td>
-        <td style="font-size:13px;">${escapeHtml(p.operation_name || '')}</td>
-        <td style="font-size:13px;">${escapeHtml(p.location || '-')}</td>
-        <td style="font-size:13px;">${p.date ? new Date(p.date).toLocaleDateString('ms-MY') : '-'}</td>
-        <td style="font-size:13px;">${escapeHtml(p.pic || p.project_owner || '-')}</td>
-        <td>${statusBadge(p.status || 'planned')}</td>
-        <td><button class="btn btn-ghost btn-sm" onclick="editProgramme(${p.id})">✏️</button><button class="btn btn-ghost btn-sm" onclick="deleteProgramme(${p.id})">🗑️</button></td>
-      </tr>`;
+      html += `<tr><td><span style="font-weight:500;">${escapeHtml(p.title)}</span></td><td style="font-size:13px;">${escapeHtml(p.operation_name || '')}</td><td style="font-size:13px;">${escapeHtml(p.location || '-')}</td><td style="font-size:13px;">${p.date ? new Date(p.date).toLocaleDateString('ms-MY') : '-'}</td><td style="font-size:13px;">${escapeHtml(p.pic || '-')}</td><td>${statusBadge(p.status || 'planned')}</td><td><button class="btn btn-ghost btn-sm" onclick="editProgramme(${p.id})">✏️</button><button class="btn btn-ghost btn-sm" onclick="deleteProgramme(${p.id})">🗑️</button></td></tr>`;
     });
     html += `</tbody></table></div>`;
   } else {
-    html += `<div class="card"><div class="card-body">
-      <div class="empty-state"><div class="empty-icon">📅</div><h3>Tiada Program</h3><p>Belum ada program atau aktiviti direkodkan.</p><button class="btn btn-primary btn-sm mt-2" onclick="showAddProgramme()">+ Tambah Program Pertama</button></div>
-    </div></div>`;
+    html += `<div class="card"><div class="card-body"><div class="empty-state"><div class="empty-icon">📅</div><h3>Tiada Program</h3><p>Belum ada program atau aktiviti direkodkan.</p><button class="btn btn-primary btn-sm mt-2" onclick="showAddProgramme()">+ Tambah Program Pertama</button></div></div></div>`;
   }
   
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Program & Aktiviti';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Program & Aktiviti</span>';
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function filterProgrammes() {
-  renderProgrammes();
+async function filterProgrammes() {
+  await renderProgrammes();
 }
 
-function showAddProgramme() {
-  const ops = db.getOperations();
+async function showAddProgramme() {
+  const ops = await db.getOperations();
   showModal('Tambah Program Baru', `
     <div class="form-group"><label>Tajuk Program</label><input class="form-control" id="f_prog_title" placeholder="Tajuk program"></div>
-    <div class="form-row">
-      <div class="form-group"><label>Operasi Berkaitan</label><select class="form-control" id="f_prog_op">
-        <option value="">Pilih operasi</option>
-        ${ops.map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}
-      </select></div>
-      <div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="f_prog_date"></div>
-    </div>
-    <div class="form-row">
-      <div class="form-group"><label>Lokasi</label><input class="form-control" id="f_prog_loc" placeholder="Lokasi"></div>
-      <div class="form-group"><label>PIC</label><input class="form-control" id="f_prog_pic" placeholder="Person in charge"></div>
-    </div>
+    <div class="form-row"><div class="form-group"><label>Operasi Berkaitan</label><select class="form-control" id="f_prog_op"><option value="">Pilih operasi</option>${ops.map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}</select></div><div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="f_prog_date"></div></div>
+    <div class="form-row"><div class="form-group"><label>Lokasi</label><input class="form-control" id="f_prog_loc" placeholder="Lokasi"></div><div class="form-group"><label>PIC</label><input class="form-control" id="f_prog_pic" placeholder="Person in charge"></div></div>
     <div class="form-group"><label>Aktiviti Dirancang</label><textarea class="form-control" id="f_prog_activities" rows="3"></textarea></div>
-    <div class="form-group"><label>Hasil Dijangka</label><textarea class="form-control" id="f_prog_deliverables" rows="2"></textarea></div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveNewProgramme()">Simpan</button>
-  `);
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveNewProgramme()">Simpan</button>`);
 }
 
-function saveNewProgramme() {
+async function saveNewProgramme() {
   const opId = document.getElementById('f_prog_op').value;
+  let divId = null;
+  if (opId) { const op = await db.getOperation(parseInt(opId)); if (op) divId = op.division_id; }
   const data = {
     title: document.getElementById('f_prog_title').value,
     operation_id: opId ? parseInt(opId) : null,
-    division_id: opId ? db.getOperation(parseInt(opId)).division_id : null,
+    division_id: divId,
     date: document.getElementById('f_prog_date').value,
     location: document.getElementById('f_prog_loc').value,
     pic: document.getElementById('f_prog_pic').value,
     planned_activities: document.getElementById('f_prog_activities').value,
-    expected_deliverables: document.getElementById('f_prog_deliverables').value,
-    status: 'planned',
-    created_by: state.currentUser ? state.currentUser.name : 'system'
+    status: 'planned', created_by: state.currentUser?.name || 'system'
   };
   if (!data.title) { showToast('error', 'Ralat', 'Tajuk program diperlukan.'); return; }
-  db.createProgramme(data);
+  await db.createProgramme(data);
   closeModal();
   showToast('success', 'Berjaya', 'Program baru telah ditambah.');
-  renderProgrammes();
+  await renderProgrammes();
 }
 
-function editProgramme(id) {
-  const p = db.programmes.find(p => p.id === id);
-  if (!p) return;
-  const ops = db.getOperations();
+async function editProgramme(id) {
+  const { data: prog } = await db.supabase.from('programmes').select('*').eq('id', id).single();
+  if (!prog) return;
+  const ops = await db.getOperations();
   showModal('Edit Program', `
-    <div class="form-group"><label>Tajuk Program</label><input class="form-control" id="f_prog_title" value="${escapeHtml(p.title)}"></div>
-    <div class="form-row">
-      <div class="form-group"><label>Operasi Berkaitan</label><select class="form-control" id="f_prog_op">
-        <option value="">Pilih operasi</option>
-        ${ops.map(op => `<option value="${op.id}" ${op.id===p.operation_id?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}
-      </select></div>
-      <div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="f_prog_date" value="${p.date||''}"></div>
-    </div>
-    <div class="form-row">
-      <div class="form-group"><label>Lokasi</label><input class="form-control" id="f_prog_loc" value="${escapeHtml(p.location||'')}"></div>
-      <div class="form-group"><label>Status</label><select class="form-control" id="f_prog_status">
-        <option value="planned" ${p.status==='planned'?'selected':''}>Dirancang</option>
-        <option value="in_progress" ${p.status==='in_progress'?'selected':''}>Sedang Berjalan</option>
-        <option value="completed" ${p.status==='completed'?'selected':''}>Selesai</option>
-        <option value="cancelled" ${p.status==='cancelled'?'selected':''}>Dibatalkan</option>
-      </select></div>
-    </div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveEditProgramme(${id})">Simpan</button>
-  `);
+    <div class="form-group"><label>Tajuk Program</label><input class="form-control" id="f_prog_title" value="${escapeHtml(prog.title)}"></div>
+    <div class="form-row"><div class="form-group"><label>Operasi</label><select class="form-control" id="f_prog_op"><option value="">Pilih</option>${ops.map(op => `<option value="${op.id}" ${op.id===prog.operation_id?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}</select></div><div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="f_prog_date" value="${prog.date||''}"></div></div>
+    <div class="form-row"><div class="form-group"><label>Status</label><select class="form-control" id="f_prog_status"><option value="planned" ${prog.status==='planned'?'selected':''}>Dirancang</option><option value="in_progress" ${prog.status==='in_progress'?'selected':''}>Sedang Berjalan</option><option value="completed" ${prog.status==='completed'?'selected':''}>Selesai</option><option value="cancelled" ${prog.status==='cancelled'?'selected':''}>Dibatalkan</option></select></div></div>
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveEditProgramme(${id})">Simpan</button>`);
 }
 
-function saveEditProgramme(id) {
+async function saveEditProgramme(id) {
   const opId = document.getElementById('f_prog_op').value;
-  const data = {
+  await db.updateProgramme(id, {
     title: document.getElementById('f_prog_title').value,
     operation_id: opId ? parseInt(opId) : null,
     date: document.getElementById('f_prog_date').value,
-    location: document.getElementById('f_prog_loc').value,
     status: document.getElementById('f_prog_status').value
-  };
-  if (!data.title) { showToast('error', 'Ralat', 'Tajuk diperlukan.'); return; }
-  db.updateProgramme(id, data);
+  });
   closeModal();
   showToast('success', 'Berjaya', 'Program dikemaskini.');
-  renderProgrammes();
+  await renderProgrammes();
 }
 
-function deleteProgramme(id) {
+async function deleteProgramme(id) {
   if (confirm('Padam program ini?')) {
-    db.deleteProgramme(id);
+    await db.deleteProgramme(id);
     showToast('info', 'Dipadam', 'Program telah dipadam.');
-    renderProgrammes();
+    await renderProgrammes();
   }
 }
 
 // ============================================================
 // FIELD REPORTS
 // ============================================================
-function renderFieldReports() {
-  const container = document.getElementById('pageContent');
-  const reports = db.getFieldReports();
+async function renderFieldReports() {
+  const reports = await db.getFieldReports();
+  const ops = await db.getOperations();
+  
+  document.getElementById('pageTitle').textContent = 'Laporan Lapangan';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Laporan Lapangan</span>';
+  
+  const today = new Date().toISOString().split('T')[0];
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Laporan Lapangan</h2>
-      <p>Laporan daripada pegawai lapangan</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="showAddFieldReport()">+ Laporan Baru</button>
-    </div>
-  </div>`;
-  
-  // Quick report form
-  html += `
+    <div><h2>Laporan Lapangan</h2><p>Laporan daripada pegawai lapangan</p></div>
+  </div>
   <div class="card report-form-card" style="margin-bottom:24px;">
     <div class="card-header"><h3>Hantar Laporan Lapangan</h3></div>
     <div class="card-body">
       <div class="form-row">
-        <div class="form-group">
-          <label>Operasi</label>
-          <select class="form-control" id="fr_op">
-            <option value="">Pilih operasi</option>
-            ${db.getOperations().map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Tarikh</label>
-          <input class="form-control" type="date" id="fr_date">
-        </div>
+        <div class="form-group"><label>Operasi</label><select class="form-control" id="fr_op"><option value="">Pilih operasi</option>${ops.map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="fr_date" value="${today}"></div>
       </div>
       <div class="form-row">
-        <div class="form-group">
-          <label>Nama Pelapor</label>
-          <input class="form-control" id="fr_reporter" placeholder="Nama pegawai">
-        </div>
-        <div class="form-group">
-          <label>Lokasi</label>
-          <input class="form-control" id="fr_location" placeholder="Lokasi">
-        </div>
+        <div class="form-group"><label>Nama Pelapor</label><input class="form-control" id="fr_reporter" placeholder="Nama pegawai" value="${state.currentUser?.name || ''}"></div>
+        <div class="form-group"><label>Lokasi</label><input class="form-control" id="fr_location" placeholder="Lokasi"></div>
       </div>
-      <div class="form-group">
-        <label>Aktiviti & Penerangan</label>
-        <textarea class="form-control" id="fr_description" rows="3" placeholder="Terangkan aktiviti yang dijalankan..."></textarea>
-      </div>
+      <div class="form-group"><label>Aktiviti & Penerangan</label><textarea class="form-control" id="fr_description" rows="3" placeholder="Terangkan aktiviti yang dijalankan..."></textarea></div>
       <div class="form-row">
-        <div class="form-group">
-          <label>Status</label>
-          <select class="form-control" id="fr_status">
-            <option value="in_progress">Sedang Berjalan</option>
-            <option value="completed">Selesai</option>
-            <option value="delayed">Terlewat</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Isu Dihadapi</label>
-          <input class="form-control" id="fr_issues" placeholder="Isu (jika ada)">
-        </div>
+        <div class="form-group"><label>Status</label><select class="form-control" id="fr_status"><option value="in_progress">Sedang Berjalan</option><option value="completed">Selesai</option><option value="delayed">Terlewat</option></select></div>
+        <div class="form-group"><label>Isu Dihadapi</label><input class="form-control" id="fr_issues" placeholder="Isu (jika ada)"></div>
       </div>
       <button class="btn btn-primary" onclick="submitFieldReport()">📤 Hantar Laporan</button>
     </div>
   </div>`;
   
-  // Reports list
   if (reports.length > 0) {
-    html += `<div class="card">
-      <div class="card-header"><h3>Laporan Terkini</h3></div>
-      <div class="card-body">`;
+    html += `<div class="card"><div class="card-header"><h3>Laporan Terkini</h3></div><div class="card-body">`;
     reports.slice(0, 20).forEach(r => {
-      html += `<div class="activity-item">
-        <div class="activity-icon" style="background:var(--blue-light);">📝</div>
-        <div class="activity-content">
-          <div class="activity-description"><strong>${escapeHtml(r.operation_name || '')}</strong> — ${escapeHtml(r.activity_description || '')}</div>
-          <div class="activity-meta">${r.reported_by || ''} · ${r.date || ''} · ${r.location || ''}</div>
-        </div>
-        ${statusBadge(r.progress_status || 'in_progress')}
-      </div>`;
+      html += `<div class="activity-item"><div class="activity-icon" style="background:var(--blue-light);">📝</div><div class="activity-content"><div class="activity-description"><strong>${escapeHtml(r.operation_name || '')}</strong> — ${escapeHtml(r.activity_description || '')}</div><div class="activity-meta">${r.reported_by || ''} · ${r.date || ''} · ${r.location || ''}</div></div>${statusBadge(r.progress_status || 'in_progress')}</div>`;
     });
     html += `</div></div>`;
   }
   
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Laporan Lapangan';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Laporan Lapangan</span>';
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function showAddFieldReport(opId) {
-  const ops = db.getOperations();
-  const today = new Date().toISOString().split('T')[0];
-  showModal('Laporan Lapangan Baru', `
-    <div class="form-group"><label>Operasi</label><select class="form-control" id="fr_op">${ops.map(op => `<option value="${op.id}" ${op.id===opId?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}</select></div>
-    <div class="form-row">
-      <div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="fr_date" value="${today}"></div>
-      <div class="form-group"><label>Pelapor</label><input class="form-control" id="fr_reporter" value="${state.currentUser ? state.currentUser.name : ''}"></div>
-    </div>
-    <div class="form-group"><label>Lokasi</label><input class="form-control" id="fr_location" placeholder="Lokasi"></div>
-    <div class="form-group"><label>Penerangan Aktiviti</label><textarea class="form-control" id="fr_description" rows="3"></textarea></div>
-    <div class="form-row">
-      <div class="form-group"><label>Status</label><select class="form-control" id="fr_status"><option value="in_progress">Sedang Berjalan</option><option value="completed">Selesai</option></select></div>
-      <div class="form-group"><label>Isu</label><input class="form-control" id="fr_issues" placeholder="Isu dihadapi"></div>
-    </div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="submitFieldReportModal()">Hantar</button>
-  `);
-}
-
-function submitFieldReport() {
+async function submitFieldReport() {
   const opId = document.getElementById('fr_op').value;
   if (!opId) { showToast('error', 'Ralat', 'Sila pilih operasi.'); return; }
   const data = {
@@ -1246,105 +877,81 @@ function submitFieldReport() {
     location: document.getElementById('fr_location').value,
     activity_description: document.getElementById('fr_description').value,
     progress_status: document.getElementById('fr_status').value,
-    issues: document.getElementById('fr_issues').value
-  };
-  if (!data.activity_description) { showToast('error', 'Ralat', 'Penerangan aktiviti diperlukan.'); return; }
-  db.createFieldReport(data);
-  showToast('success', 'Berjaya', 'Laporan lapangan telah dihantar.');
-  renderFieldReports();
-}
-
-function submitFieldReportModal() {
-  const opId = document.getElementById('fr_op').value;
-  if (!opId) { showToast('error', 'Ralat', 'Pilih operasi.'); return; }
-  const data = {
-    operation_id: parseInt(opId),
-    date: document.getElementById('fr_date').value || new Date().toISOString().split('T')[0],
-    reported_by: document.getElementById('fr_reporter').value || 'Staf',
-    location: document.getElementById('fr_location').value,
-    activity_description: document.getElementById('fr_description').value,
-    progress_status: document.getElementById('fr_status').value,
     issues: document.getElementById('fr_issues').value || ''
   };
-  if (!data.activity_description) { showToast('error', 'Ralat', 'Penerangan diperlukan.'); return; }
-  db.createFieldReport(data);
+  if (!data.activity_description) { showToast('error', 'Ralat', 'Penerangan aktiviti diperlukan.'); return; }
+  await db.createFieldReport(data);
+  showToast('success', 'Berjaya', 'Laporan lapangan telah dihantar.');
+  await renderFieldReports();
+}
+
+async function showAddFieldReport(opId) {
+  const ops = await db.getOperations();
+  const today = new Date().toISOString().split('T')[0];
+  showModal('Laporan Lapangan Baru', `
+    <div class="form-group"><label>Operasi</label><select class="form-control" id="fr_op_m">${ops.map(op => `<option value="${op.id}" ${op.id===opId?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}</select></div>
+    <div class="form-row"><div class="form-group"><label>Tarikh</label><input class="form-control" type="date" id="fr_date_m" value="${today}"></div><div class="form-group"><label>Pelapor</label><input class="form-control" id="fr_reporter_m" value="${state.currentUser?.name || ''}"></div></div>
+    <div class="form-group"><label>Penerangan Aktiviti</label><textarea class="form-control" id="fr_desc_m" rows="3"></textarea></div>
+    <div class="form-group"><label>Isu</label><input class="form-control" id="fr_issues_m" placeholder="Isu dihadapi"></div>
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="submitFieldReportModal()">Hantar</button>`);
+}
+
+async function submitFieldReportModal() {
+  const opId = document.getElementById('fr_op_m').value;
+  if (!opId) { showToast('error', 'Ralat', 'Pilih operasi.'); return; }
+  await db.createFieldReport({
+    operation_id: parseInt(opId),
+    date: document.getElementById('fr_date_m').value || new Date().toISOString().split('T')[0],
+    reported_by: document.getElementById('fr_reporter_m').value || 'Staf',
+    activity_description: document.getElementById('fr_desc_m').value,
+    issues: document.getElementById('fr_issues_m').value || '',
+    progress_status: 'in_progress'
+  });
   closeModal();
   showToast('success', 'Berjaya', 'Laporan telah dihantar.');
-  handleRoute();
+  await handleRoute();
 }
 
 // ============================================================
 // KPI MONITORING
 // ============================================================
-function renderKPIMonitoring() {
-  const container = document.getElementById('pageContent');
-  const allKPIs = db.getAllKPIs();
+async function renderKPIMonitoring() {
+  const allKPIs = await db.getAllKPIs();
+  document.getElementById('pageTitle').textContent = 'Pemantauan KPI';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Pemantauan KPI</span>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Pemantauan KPI</h2>
-      <p>Petunjuk prestasi utama mengikut operasi</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="showGlobalAddKPI()">+ Tambah KPI</button>
-      <button class="btn btn-secondary btn-sm" onclick="navigate('analytics')">📈 Analitik</button>
-    </div>
+    <div><h2>Pemantauan KPI</h2><p>Petunjuk prestasi utama mengikut operasi</p></div>
+    <div class="page-actions"><button class="btn btn-primary btn-sm" onclick="showGlobalAddKPI()">+ Tambah KPI</button><button class="btn btn-secondary btn-sm" onclick="navigate('analytics')">📈 Analitik</button></div>
   </div>`;
   
   if (allKPIs.length > 0) {
     html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">`;
     allKPIs.forEach(kpi => {
       const pct = kpi.achievement_pct || (kpi.target_value > 0 ? Math.round((kpi.actual_value || 0) / kpi.target_value * 100) : 0);
-      html += `<div class="kpi-item">
-        <div class="kpi-header">
-          <div>
-            <div class="kpi-name">${escapeHtml(kpi.name)}</div>
-            <div class="kpi-meta">${escapeHtml(kpi.operation_name)} · ${kpi.frequency || ''}</div>
-          </div>
-        </div>
-        <div class="kpi-numbers">
-          <div class="num"><div class="num-value">${kpi.actual_value || 0}</div><div class="num-label">Pencapaian</div></div>
-          <div class="num"><div class="num-value" style="color:var(--gray-400);">${kpi.target_value}</div><div class="num-label">Sasaran</div></div>
-          <div class="num"><div class="num-value" style="color:${pct>=75?'var(--green)':pct>=40?'var(--yellow)':'var(--red)'};">${pct}%</div><div class="num-label">${kpi.unit || '%'}</div></div>
-        </div>
+      html += `<div class="kpi-item"><div class="kpi-header"><div><div class="kpi-name">${escapeHtml(kpi.name)}</div><div class="kpi-meta">${escapeHtml(kpi.operation_name)} · ${kpi.frequency || ''}</div></div></div>
+        <div class="kpi-numbers"><div class="num"><div class="num-value">${kpi.actual_value || 0}</div><div class="num-label">Pencapaian</div></div><div class="num"><div class="num-value" style="color:var(--gray-400);">${kpi.target_value}</div><div class="num-label">Sasaran</div></div><div class="num"><div class="num-value" style="color:${pct>=75?'var(--green)':pct>=40?'var(--yellow)':'var(--red)'};">${pct}%</div><div class="num-label">${kpi.unit || '%'}</div></div></div>
         ${progressBar(pct)}
-        <div style="margin-top:8px;display:flex;gap:8px;">
-          <button class="btn btn-primary btn-sm" onclick="showSubmitKPI(${kpi.id})">📊 Kemaskini</button>
-          <button class="btn btn-ghost btn-sm" onclick="editKPI(${kpi.id})">✏️</button>
-          <button class="btn btn-ghost btn-sm" onclick="deleteKPI(${kpi.id})">🗑️</button>
-        </div>
+        <div style="margin-top:8px;display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="showSubmitKPI(${kpi.id})">📊 Kemaskini</button><button class="btn btn-ghost btn-sm" onclick="editKPI(${kpi.id})">✏️</button><button class="btn btn-ghost btn-sm" onclick="deleteKPI(${kpi.id})">🗑️</button></div>
       </div>`;
     });
     html += `</div>`;
   } else {
-    html += `<div class="card"><div class="card-body">
-      <div class="empty-state"><div class="empty-icon">🎯</div><h3>Tiada KPI</h3><p>Belum ada petunjuk prestasi ditetapkan.</p><button class="btn btn-primary btn-sm mt-2" onclick="showGlobalAddKPI()">+ Tetapkan KPI</button></div>
-    </div></div>`;
+    html += `<div class="card"><div class="card-body"><div class="empty-state"><div class="empty-icon">🎯</div><h3>Tiada KPI</h3><p>Belum ada petunjuk prestasi ditetapkan.</p><button class="btn btn-primary btn-sm mt-2" onclick="showGlobalAddKPI()">+ Tetapkan KPI</button></div></div></div>`;
   }
   
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Pemantauan KPI';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Pemantauan KPI</span>';
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function showAddKPI(opId) {
-  const op = db.getOperation(opId);
-  showKPIModal(null, opId);
-}
+async function showAddKPI(opId) { await showKPIModal(null, opId); }
+async function showGlobalAddKPI() { await showKPIModal(null, null); }
 
-function showGlobalAddKPI() {
-  showKPIModal(null, null);
-}
-
-function showKPIModal(kpi, opId) {
-  const ops = db.getOperations();
+async function showKPIModal(kpi, opId) {
+  const ops = await db.getOperations();
   const isEdit = !!kpi;
   showModal(isEdit ? 'Edit KPI' : 'Tambah KPI Baru', `
-    <div class="form-group"><label>Operasi</label><select class="form-control" id="f_kpi_op">
-      <option value="">Pilih operasi</option>
-      ${ops.map(op => `<option value="${op.id}" ${(opId===op.id)||(kpi&&kpi.operation_id===op.id)?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}
-    </select></div>
+    <div class="form-group"><label>Operasi</label><select class="form-control" id="f_kpi_op"><option value="">Pilih operasi</option>${ops.map(op => `<option value="${op.id}" ${(opId===op.id)||(kpi&&kpi.operation_id===op.id)?'selected':''}>${escapeHtml(op.name)}</option>`).join('')}</select></div>
     <div class="form-group"><label>Nama KPI</label><input class="form-control" id="f_kpi_name" value="${kpi ? escapeHtml(kpi.name) : ''}" placeholder="Contoh: Bilangan program"></div>
     <div class="form-row-3">
       <div class="form-group"><label>Unit</label><input class="form-control" id="f_kpi_unit" value="${kpi ? kpi.unit : ''}" placeholder="Unit"></div>
@@ -1352,195 +959,124 @@ function showKPIModal(kpi, opId) {
       <div class="form-group"><label>Frekuensi</label><select class="form-control" id="f_kpi_freq"><option value="daily" ${kpi&&kpi.frequency==='daily'?'selected':''}>Harian</option><option value="weekly" ${kpi&&kpi.frequency==='weekly'?'selected':''}>Mingguan</option><option value="monthly" ${kpi&&kpi.frequency==='monthly'?'selected':''}>Bulanan</option><option value="quarterly" ${kpi&&kpi.frequency==='quarterly'?'selected':''}>Suku Tahun</option></select></div>
     </div>
     <div class="form-group"><label>PIC</label><input class="form-control" id="f_kpi_pic" value="${kpi ? escapeHtml(kpi.responsible_person||'') : ''}" placeholder="Bertanggungjawab"></div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="${isEdit ? `saveEditKPI(${kpi.id})` : 'saveNewKPI()'}">Simpan</button>
-  `);
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="${isEdit ? `saveEditKPI(${kpi.id})` : 'saveNewKPI()'}">Simpan</button>`);
 }
 
-function saveNewKPI() {
+async function saveNewKPI() {
   const opId = document.getElementById('f_kpi_op').value;
   if (!opId) { showToast('error', 'Ralat', 'Sila pilih operasi.'); return; }
-  const data = {
+  await db.createKPI({
     operation_id: parseInt(opId),
     name: document.getElementById('f_kpi_name').value,
     unit: document.getElementById('f_kpi_unit').value || 'unit',
     target_value: parseInt(document.getElementById('f_kpi_target').value) || 0,
-    actual_value: 0,
-    achievement_pct: 0,
+    actual_value: 0, achievement_pct: 0,
     frequency: document.getElementById('f_kpi_freq').value || 'monthly',
     responsible_person: document.getElementById('f_kpi_pic').value || ''
-  };
-  if (!data.name) { showToast('error', 'Ralat', 'Nama KPI diperlukan.'); return; }
-  db.createKPI(data);
+  });
   closeModal();
   showToast('success', 'Berjaya', 'KPI baru telah ditetapkan.');
-  handleRoute();
+  await handleRoute();
 }
 
-function saveEditKPI(id) {
+async function saveEditKPI(id) {
   const opId = document.getElementById('f_kpi_op').value;
   if (!opId) { showToast('error', 'Ralat', 'Pilih operasi.'); return; }
-  const data = {
+  await db.updateKPI(id, {
     operation_id: parseInt(opId),
     name: document.getElementById('f_kpi_name').value,
     unit: document.getElementById('f_kpi_unit').value,
     target_value: parseInt(document.getElementById('f_kpi_target').value) || 0,
     frequency: document.getElementById('f_kpi_freq').value,
     responsible_person: document.getElementById('f_kpi_pic').value
-  };
-  db.updateKPI(id, data);
+  });
   closeModal();
   showToast('success', 'Berjaya', 'KPI dikemaskini.');
-  handleRoute();
+  await handleRoute();
 }
 
-function editKPI(id) {
-  const kpi = db.kpis.find(k => k.id === id);
-  if (kpi) showKPIModal(kpi, null);
+async function editKPI(id) {
+  const { data: kpi } = await db.supabase.from('kpis').select('*').eq('id', id).single();
+  if (kpi) await showKPIModal(kpi, null);
 }
 
-function deleteKPI(id) {
+async function deleteKPI(id) {
   if (confirm('Padam KPI ini?')) {
-    db.deleteKPI(id);
+    await db.deleteKPI(id);
     showToast('info', 'Dipadam', 'KPI telah dipadam.');
-    handleRoute();
+    await handleRoute();
   }
 }
 
-function showSubmitKPI(kpiId) {
-  const kpi = db.kpis.find(k => k.id === kpiId);
+async function showSubmitKPI(kpiId) {
+  const { data: kpi } = await db.supabase.from('kpis').select('*').eq('id', kpiId).single();
   if (!kpi) return;
   showModal('Kemaskini Pencapaian KPI', `
-    <div style="margin-bottom:16px;">
-      <div style="font-weight:600;">${escapeHtml(kpi.name)}</div>
-      <div style="font-size:13px;color:var(--gray-500);">Sasaran: ${kpi.target_value} ${kpi.unit || ''} · Pencapaian semasa: ${kpi.actual_value || 0}</div>
-    </div>
+    <div style="margin-bottom:16px;"><div style="font-weight:600;">${escapeHtml(kpi.name)}</div><div style="font-size:13px;color:var(--gray-500);">Sasaran: ${kpi.target_value} ${kpi.unit || ''} · Pencapaian semasa: ${kpi.actual_value || 0}</div></div>
     <div class="form-group"><label>Nilai Pencapaian Baru</label><input class="form-control" type="number" id="f_kpi_val" value="${kpi.actual_value || 0}" min="0"></div>
     <div class="form-group"><label>Catatan</label><textarea class="form-control" id="f_kpi_note" rows="2"></textarea></div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveKPIValue(${kpiId})">💾 Simpan</button>
-  `);
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveKPIValue(${kpiId})">💾 Simpan</button>`);
 }
 
-function saveKPIValue(kpiId) {
+async function saveKPIValue(kpiId) {
   const val = parseInt(document.getElementById('f_kpi_val').value) || 0;
-  const kpi = db.kpis.find(k => k.id === kpiId);
-  if (!kpi) { closeModal(); return; }
-  db.submitKPI({
+  await db.submitKPI({
     kpi_id: kpiId,
     actual_value: val,
     notes: document.getElementById('f_kpi_note').value || '',
-    submitted_by: state.currentUser ? state.currentUser.name : 'system'
+    submitted_by: state.currentUser?.name || 'system'
   });
   closeModal();
-  showToast('success', 'Berjaya', `KPI ${kpi.name} dikemaskini: ${val}`);
-  handleRoute();
+  showToast('success', 'Berjaya', 'KPI dikemaskini.');
+  await handleRoute();
 }
 
 // ============================================================
 // SOCIAL MEDIA
 // ============================================================
-function renderSocialMedia() {
-  const container = document.getElementById('pageContent');
-  const reports = db.getSocialMediaReports();
-  const platforms = ['Facebook', 'TikTok', 'Instagram', 'X', 'YouTube', 'Threads', 'WhatsApp', 'Lain-lain'];
+async function renderSocialMedia() {
+  const reports = await db.getSocialMediaReports();
+  const ops = await db.getOperations();
+  const platforms = ['Facebook','TikTok','Instagram','X','YouTube','Threads','WhatsApp','Lain-lain'];
+  const today = new Date().toISOString().split('T')[0];
+  
+  document.getElementById('pageTitle').textContent = 'Media Sosial';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Media Sosial</span>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Laporan Media Sosial</h2>
-      <p>Rekod aktiviti penerbitan media sosial</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="showAddSocialMedia()">+ Tambah Laporan</button>
-    </div>
+    <div><h2>Laporan Media Sosial</h2><p>Rekod aktiviti penerbitan media sosial</p></div>
   </div>
-  
   <div class="card" style="margin-bottom:24px;">
     <div class="card-header"><h3>Rekod Penerbitan Media Sosial</h3></div>
     <div class="card-body">
       <div class="form-row-3">
-        <div class="form-group">
-          <label>Platform</label>
-          <select class="form-control" id="sm_platform">
-            <option value="">Pilih platform</option>
-            ${platforms.map(p => `<option value="${p}">${p}</option>`).join('')}
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Operasi</label>
-          <select class="form-control" id="sm_op">
-            <option value="">Pilih operasi</option>
-            ${db.getOperations().map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Tarikh Terbit</label>
-          <input class="form-control" type="date" id="sm_date">
-        </div>
+        <div class="form-group"><label>Platform</label><select class="form-control" id="sm_platform"><option value="">Pilih</option>${platforms.map(p => `<option value="${p}">${p}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Operasi</label><select class="form-control" id="sm_op"><option value="">Pilih</option>${ops.map(op => `<option value="${op.id}">${escapeHtml(op.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Tarikh Terbit</label><input class="form-control" type="date" id="sm_date" value="${today}"></div>
       </div>
-      <div class="form-row">
-        <div class="form-group"><label>Nama Akaun/Halaman</label><input class="form-control" id="sm_account" placeholder="Nama akaun"></div>
-        <div class="form-group"><label>URL Siaran</label><input class="form-control" id="sm_url" placeholder="https://"></div>
-      </div>
-      <div class="form-row-3">
-        <div class="form-group"><label>Capai (Reach)</label><input class="form-control" type="number" id="sm_reach" min="0"></div>
-        <div class="form-group"><label>Impresi</label><input class="form-control" type="number" id="sm_impressions" min="0"></div>
-        <div class="form-group"><label>Libat Urus</label><input class="form-control" type="number" id="sm_engagement" min="0"></div>
-      </div>
-      <div class="form-row">
-        <div class="form-group"><label>Kategori Kandungan</label>
-          <select class="form-control" id="sm_category">
-            <option value="informasi">Informasi</option>
-            <option value="kempen">Kempen</option>
-            <option value="berita">Berita</option>
-            <option value="hiburan">Hiburan</option>
-            <option value="pendidikan">Pendidikan</option>
-            <option value="lain">Lain-lain</option>
-          </select>
-        </div>
-        <div class="form-group"><label>Pegawai Bertanggungjawab</label><input class="form-control" id="sm_officer" value="${state.currentUser ? state.currentUser.name : ''}"></div>
-      </div>
+      <div class="form-row"><div class="form-group"><label>Akaun/Halaman</label><input class="form-control" id="sm_account" placeholder="Nama akaun"></div><div class="form-group"><label>URL Siaran</label><input class="form-control" id="sm_url" placeholder="https://"></div></div>
+      <div class="form-row-3"><div class="form-group"><label>Reach</label><input class="form-control" type="number" id="sm_reach" min="0"></div><div class="form-group"><label>Impresi</label><input class="form-control" type="number" id="sm_impressions" min="0"></div><div class="form-group"><label>Libat Urus</label><input class="form-control" type="number" id="sm_engagement" min="0"></div></div>
+      <div class="form-row"><div class="form-group"><label>Kategori</label><select class="form-control" id="sm_category"><option value="informasi">Informasi</option><option value="kempen">Kempen</option><option value="berita">Berita</option><option value="hiburan">Hiburan</option><option value="pendidikan">Pendidikan</option><option value="lain">Lain-lain</option></select></div><div class="form-group"><label>Pegawai</label><input class="form-control" id="sm_officer" value="${state.currentUser?.name || ''}"></div></div>
       <button class="btn btn-primary" onclick="submitSocialMedia()">💾 Simpan Laporan</button>
     </div>
   </div>`;
   
-  // Reports table
   if (reports.length > 0) {
-    html += `<div class="table-container">
-      <table class="data-table">
-        <thead><tr><th>Platform</th><th>Akaun</th><th>Tarikh</th><th>Kategori</th><th>Reach</th><th>Impresi</th><th>Libat Urus</th><th>Pegawai</th><th>Tindakan</th></tr></thead>
-        <tbody>`;
+    html += `<div class="table-container"><table class="data-table"><thead><tr><th>Platform</th><th>Akaun</th><th>Tarikh</th><th>Kategori</th><th>Reach</th><th>Impresi</th><th>Libat Urus</th><th>Pegawai</th><th>Tindakan</th></tr></thead><tbody>`;
     reports.slice(0, 30).forEach(r => {
-      html += `<tr>
-        <td><strong>${escapeHtml(r.platform)}</strong></td>
-        <td style="font-size:13px;">${escapeHtml(r.account_name||'')}</td>
-        <td style="font-size:13px;">${r.publish_date ? new Date(r.publish_date).toLocaleDateString('ms-MY') : '-'}</td>
-        <td style="font-size:13px;">${r.content_category || '-'}</td>
-        <td style="font-size:13px;">${r.reach || 0}</td>
-        <td style="font-size:13px;">${r.impressions || 0}</td>
-        <td style="font-size:13px;">${r.engagement || 0}</td>
-        <td style="font-size:13px;">${r.reported_by || '-'}</td>
-        <td><button class="btn btn-ghost btn-sm" onclick="deleteSocialMedia(${r.id})">🗑️</button></td>
-      </tr>`;
+      html += `<tr><td><strong>${escapeHtml(r.platform)}</strong></td><td style="font-size:13px;">${escapeHtml(r.account_name||'')}</td><td style="font-size:13px;">${r.publish_date ? new Date(r.publish_date).toLocaleDateString('ms-MY') : '-'}</td><td style="font-size:13px;">${r.content_category || '-'}</td><td style="font-size:13px;">${r.reach || 0}</td><td style="font-size:13px;">${r.impressions || 0}</td><td style="font-size:13px;">${r.engagement || 0}</td><td style="font-size:13px;">${r.reported_by || '-'}</td><td><button class="btn btn-ghost btn-sm" onclick="deleteSocialMedia(${r.id})">🗑️</button></td></tr>`;
     });
     html += `</tbody></table></div>`;
   } else {
-    html += `<div class="card"><div class="card-body">
-      <div class="empty-state"><div class="empty-icon">📱</div><h3>Tiada Laporan Media Sosial</h3><p>Belum ada aktiviti media sosial direkodkan. Gunakan borang di atas untuk menambah laporan.</p></div>
-    </div></div>`;
+    html += `<div class="card"><div class="card-body"><div class="empty-state"><div class="empty-icon">📱</div><h3>Tiada Laporan</h3><p>Gunakan borang di atas untuk menambah laporan pertama.</p></div></div></div>`;
   }
   
   html += `<div class="card mt-4"><div class="card-header"><h3>Nota Penting</h3></div><div class="card-body"><p style="font-size:13px;color:var(--gray-600);">⚠️ Angka reach, impressions dan engagement adalah berdasarkan data yang dimasukkan secara manual oleh pegawai bertanggungjawab. Sistem tidak mengambil data secara automatik daripada platform media sosial. Untuk data yang disahkan (API-connected), sila hubungi Unit Media PH.</p></div></div>`;
-  
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Media Sosial';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Media Sosial</span>';
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function submitSocialMedia() {
+async function submitSocialMedia() {
   const data = {
     platform: document.getElementById('sm_platform').value,
     operation_id: parseInt(document.getElementById('sm_op').value) || null,
@@ -1554,730 +1090,375 @@ function submitSocialMedia() {
     reported_by: document.getElementById('sm_officer').value || 'Staf'
   };
   if (!data.platform) { showToast('error', 'Ralat', 'Sila pilih platform.'); return; }
-  db.createSocialMediaReport(data);
+  await db.createSocialMediaReport(data);
   showToast('success', 'Berjaya', 'Laporan media sosial telah disimpan.');
-  renderSocialMedia();
+  await renderSocialMedia();
 }
 
-function deleteSocialMedia(id) {
-  const idx = db.socialMediaReports.findIndex(r => r.id === id);
-  if (idx !== -1 && confirm('Padam laporan ini?')) {
-    db.socialMediaReports.splice(idx, 1);
-    db._persist();
+async function deleteSocialMedia(id) {
+  if (confirm('Padam laporan ini?')) {
+    await db.deleteSocialMediaReport(id);
     showToast('info', 'Dipadam', 'Laporan media sosial dipadam.');
-    renderSocialMedia();
+    await renderSocialMedia();
   }
 }
 
 // ============================================================
 // ANALYTICS
 // ============================================================
-function renderAnalytics() {
-  const container = document.getElementById('pageContent');
-  const stats = db.getDashboardStats();
-  const allKPIs = db.getAllKPIs();
-  const reports = db.getFieldReports();
+async function renderAnalytics() {
+  const stats = await db.getDashboardStats();
+  const allKPIs = await db.getAllKPIs();
+  const reports = await db.getFieldReports();
+  
+  const kpiTotal = allKPIs.length;
+  const kpiAbove75 = allKPIs.filter(k => (k.achievement_pct || 0) >= 75).length;
+  const kpiBetween40 = allKPIs.filter(k => { const p = k.achievement_pct || 0; return p >= 40 && p < 75; }).length;
+  const kpiBelow40 = allKPIs.filter(k => (k.achievement_pct || 0) < 40).length;
   
   const divLabels = stats.divisionStats.map(d => d.division_name.replace('OPERASI ', ''));
   const divProgress = stats.divisionStats.map(d => d.progress);
   const divTotal = stats.divisionStats.map(d => d.total);
   const divCompleted = stats.divisionStats.map(d => d.completed);
   
-  // KPI stats
-  const kpiTotal = allKPIs.length;
-  const kpiAbove75 = allKPIs.filter(k => (k.achievement_pct || 0) >= 75).length;
-  const kpiBetween40 = allKPIs.filter(k => { const p = k.achievement_pct || 0; return p >= 40 && p < 75; }).length;
-  const kpiBelow40 = allKPIs.filter(k => (k.achievement_pct || 0) < 40).length;
+  document.getElementById('pageTitle').textContent = 'Analitik';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Analitik</span>';
   
   let html = `
-  <div class="page-header">
-    <div>
-      <h2>Analitik Prestasi</h2>
-      <p>Analisa prestasi operasi dan KPI</p>
-    </div>
-  </div>
-  
+  <div class="page-header"><div><h2>Analitik Prestasi</h2><p>Analisa prestasi operasi dan KPI</p></div></div>
   <div class="kpi-grid">
     <div class="kpi-card primary"><div class="kpi-label">Jumlah KPI</div><div class="kpi-value">${kpiTotal}</div><div class="kpi-subtitle">Semua operasi</div></div>
     <div class="kpi-card success"><div class="kpi-label">KPI ≥ 75%</div><div class="kpi-value">${kpiAbove75}</div><div class="kpi-subtitle">Melebihi sasaran</div></div>
     <div class="kpi-card warning"><div class="kpi-label">KPI 40-74%</div><div class="kpi-value">${kpiBetween40}</div><div class="kpi-subtitle">Perlu penambahbaikan</div></div>
     <div class="kpi-card danger"><div class="kpi-label">KPI < 40%</div><div class="kpi-value">${kpiBelow40}</div><div class="kpi-subtitle">Kritikal</div></div>
   </div>
-  
   <div class="grid-2">
-    <div class="card">
-      <div class="card-header"><h3>Kemajuan Mengikut Bahagian</h3></div>
-      <div class="card-body">
-        <div class="chart-container"><canvas id="analyticsDivChart"></canvas></div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>Operasi Mengikut Bahagian</h3></div>
-      <div class="card-body">
-        <div class="chart-container"><canvas id="analyticsCountChart"></canvas></div>
-      </div>
-    </div>
+    <div class="card"><div class="card-header"><h3>Kemajuan Mengikut Bahagian</h3></div><div class="card-body"><div class="chart-container"><canvas id="analyticsDivChart"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><h3>Operasi Mengikut Bahagian</h3></div><div class="card-body"><div class="chart-container"><canvas id="analyticsCountChart"></canvas></div></div></div>
   </div>
-  
-  <div class="card mt-4">
-    <div class="card-header"><h3>Ringkasan Prestasi Mengikut Bahagian</h3></div>
-    <div class="card-body">
-      <table class="data-table">
-        <thead><tr><th>Bahagian</th><th>Jumlah</th><th>Selesai</th><th>Sedang Berjalan</th><th>Belum Mula</th><th>Terlewat</th><th>Kemajuan</th></tr></thead>
-        <tbody>`;
+  <div class="card mt-4"><div class="card-header"><h3>Ringkasan Prestasi Mengikut Bahagian</h3></div><div class="card-body">
+    <table class="data-table"><thead><tr><th>Bahagian</th><th>Jumlah</th><th>Selesai</th><th>Sedang Berjalan</th><th>Belum Mula</th><th>Terlewat</th><th>Kemajuan</th></tr></thead><tbody>`;
   
   stats.divisionStats.forEach(d => {
-    html += `<tr>
-      <td><strong>${escapeHtml(d.division_name)}</strong></td>
-      <td>${d.total}</td>
-      <td>${d.completed}</td>
-      <td>${d.in_progress}</td>
-      <td>${d.not_started}</td>
-      <td>${d.delayed}</td>
-      <td style="min-width:120px;">${progressBar(d.progress)}</td>
-    </tr>`;
+    html += `<tr><td><strong>${escapeHtml(d.division_name)}</strong></td><td>${d.total}</td><td>${d.completed}</td><td>${d.in_progress}</td><td>${d.not_started}</td><td>${d.delayed}</td><td style="min-width:120px;">${progressBar(d.progress)}</td></tr>`;
   });
   
-  html += `</tbody></table></div></div>`;
-  
-  // Field reports summary
-  html += `<div class="card mt-4">
-    <div class="card-header"><h3>Aktiviti Pelaporan</h3></div>
-    <div class="card-body">
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
-        <div class="kpi-card primary"><div class="kpi-label">Jumlah Laporan Lapangan</div><div class="kpi-value">${reports.length}</div></div>
-        <div class="kpi-card info"><div class="kpi-label">Jumlah Program</div><div class="kpi-value">${db.programmes.length}</div></div>
-        <div class="kpi-card purple"><div class="kpi-label">Log Audit</div><div class="kpi-value">${db.auditLogs.length}</div></div>
-      </div>
+  html += `</tbody></table></div></div>
+  <div class="card mt-4"><div class="card-header"><h3>Aktiviti Pelaporan</h3></div><div class="card-body">
+    <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
+      <div class="kpi-card primary"><div class="kpi-label">Laporan Lapangan</div><div class="kpi-value">${reports.length}</div></div>
+      <div class="kpi-card info"><div class="kpi-label">Jumlah Program</div><div class="kpi-value">${(await db.getProgrammes()).length}</div></div>
+      <div class="kpi-card purple"><div class="kpi-label">Log Audit</div><div class="kpi-value">${(await db.supabase.from('audit_logs').select('*', {count:'exact',head:true})).count || 0}</div></div>
     </div>
-  </div>`;
+  </div></div>`;
   
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Analitik';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Analitik</span>';
+  document.getElementById('pageContent').innerHTML = html;
   
   setTimeout(() => {
-    renderAnalyticsCharts(stats, divLabels, divProgress, divTotal, divCompleted);
+    const c1 = document.getElementById('analyticsDivChart');
+    const c2 = document.getElementById('analyticsCountChart');
+    if (c1 && c2) {
+      if (chartInstances.analyticsDivChart) chartInstances.analyticsDivChart.destroy();
+      if (chartInstances.analyticsCountChart) chartInstances.analyticsCountChart.destroy();
+      chartInstances.analyticsDivChart = new Chart(c1, {
+        type:'radar', data:{labels:divLabels, datasets:[{label:'Kemajuan (%)', data:divProgress, backgroundColor:'rgba(26,86,219,0.2)', borderColor:'#1a56db', pointBackgroundColor:'#1a56db', pointRadius:5}]},
+        options:{responsive:true, maintainAspectRatio:false, scales:{r:{beginAtZero:true,max:100}}}
+      });
+      chartInstances.analyticsCountChart = new Chart(c2, {
+        type:'bar', data:{labels:divLabels, datasets:[{label:'Jumlah', data:divTotal, backgroundColor:'#9ca3af', borderRadius:4}, {label:'Selesai', data:divCompleted, backgroundColor:'#10b981', borderRadius:4}]},
+        options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{position:'bottom'}}}
+      });
+    }
   }, 100);
-}
-
-function renderAnalyticsCharts(stats, labels, progress, totals, completed) {
-  const canvas1 = document.getElementById('analyticsDivChart');
-  const canvas2 = document.getElementById('analyticsCountChart');
-  if (!canvas1 || !canvas2) return;
-  
-  if (chartInstances.analyticsDivChart) chartInstances.analyticsDivChart.destroy();
-  if (chartInstances.analyticsCountChart) chartInstances.analyticsCountChart.destroy();
-  
-  chartInstances.analyticsDivChart = new Chart(canvas1, {
-    type: 'radar',
-    data: {
-      labels,
-      datasets: [{
-        label: 'Kemajuan (%)',
-        data: progress,
-        backgroundColor: 'rgba(26,86,219,0.2)',
-        borderColor: '#1a56db',
-        pointBackgroundColor: '#1a56db',
-        pointRadius: 5
-      }]
-    },
-    options: { responsive: true, maintainAspectRatio: false, scales: { r: { beginAtZero: true, max: 100 } } }
-  });
-  
-  chartInstances.analyticsCountChart = new Chart(canvas2, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [
-        { label: 'Jumlah', data: totals, backgroundColor: '#9ca3af', borderRadius: 4 },
-        { label: 'Selesai', data: completed, backgroundColor: '#10b981', borderRadius: 4 }
-      ]
-    },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-  });
 }
 
 // ============================================================
 // REPORTS
 // ============================================================
-function renderReports() {
-  const container = document.getElementById('pageContent');
-  const stats = db.getDashboardStats();
+async function renderReports() {
+  const stats = await db.getDashboardStats();
+  const divisions = await db.getDivisions();
   const now = new Date();
   
-  let html = `
-  <div class="page-header">
-    <div>
-      <h2>Laporan & Eksport</h2>
-      <p>Jana laporan prestasi operasi PRU16</p>
-    </div>
-  </div>
-  
-  <div class="grid-2">
-    <div class="card">
-      <div class="card-header"><h3>📄 Laporan Eksekutif</h3></div>
-      <div class="card-body">
-        <p style="color:var(--gray-600);margin-bottom:16px;">Gambaran keseluruhan prestasi semua operasi.</p>
-        <button class="btn btn-primary btn-sm" onclick="generateExecutiveReport()">📥 Jana PDF</button>
-        <button class="btn btn-secondary btn-sm" onclick="exportOperationsCSV()">📥 Eksport CSV</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>📊 Laporan KPI</h3></div>
-      <div class="card-body">
-        <p style="color:var(--gray-600);margin-bottom:16px;">Prestasi petunjuk utama mengikut operasi.</p>
-        <button class="btn btn-primary btn-sm" onclick="generateKPIReport()">📥 Jana PDF</button>
-        <button class="btn btn-secondary btn-sm" onclick="exportKPICSV()">📥 Eksport CSV</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>📋 Laporan Mengikut Bahagian</h3></div>
-      <div class="card-body">
-        <p style="color:var(--gray-600);margin-bottom:16px;">Sila pilih bahagian untuk laporan khusus.</p>
-        <select class="form-control" id="reportDivision" style="margin-bottom:12px;">
-          ${db.getDivisions().map(d => `<option value="${d.id}">${d.name}</option>`).join('')}
-        </select>
-        <button class="btn btn-primary btn-sm" onclick="generateDivisionReport()">📥 Jana Laporan</button>
-      </div>
-    </div>
-    <div class="card">
-      <div class="card-header"><h3>📈 Laporan Bulanan</h3></div>
-      <div class="card-body">
-        <p style="color:var(--gray-600);margin-bottom:16px;">Laporan kemajuan bulanan. Dijana berdasarkan data semasa.</p>
-        <button class="btn btn-primary btn-sm" onclick="generateMonthlyReport()">📥 Jana Laporan</button>
-      </div>
-    </div>
-  </div>
-  
-  <div class="card mt-4">
-    <div class="card-header"><h3>Ringkasan Sistem</h3></div>
-    <div class="card-body">
-      <div class="info-grid">
-        <div class="info-item"><div class="info-label">Jumlah Operasi</div><div class="info-value">${stats.total}</div></div>
-        <div class="info-item"><div class="info-label">Purata Kemajuan</div><div class="info-value">${stats.avgProgress}%</div></div>
-        <div class="info-item"><div class="info-label">Jumlah KPI</div><div class="info-value">${db.kpis.length}</div></div>
-        <div class="info-item"><div class="info-label">Laporan Lapangan</div><div class="info-value">${db.fieldReports.length}</div></div>
-        <div class="info-item"><div class="info-label">Program</div><div class="info-value">${db.programmes.length}</div></div>
-        <div class="info-item"><div class="info-label">Log Sistem</div><div class="info-value">${db.auditLogs.length}</div></div>
-        <div class="info-item"><div class="info-label">Laporan Media Sosial</div><div class="info-value">${db.socialMediaReports.length}</div></div>
-        <div class="info-item"><div class="info-label">Dijana Pada</div><div class="info-value">${now.toLocaleString('ms-MY')}</div></div>
-      </div>
-    </div>
-  </div>`;
-  
-  container.innerHTML = html;
   document.getElementById('pageTitle').textContent = 'Laporan';
   document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Laporan</span>';
+  
+  let html = `
+  <div class="page-header"><div><h2>Laporan & Eksport</h2><p>Jana laporan prestasi operasi PRU16</p></div></div>
+  <div class="grid-2">
+    <div class="card"><div class="card-header"><h3>📄 Laporan Eksekutif</h3></div><div class="card-body"><p style="color:var(--gray-600);margin-bottom:16px;">Gambaran keseluruhan prestasi semua operasi.</p><button class="btn btn-primary btn-sm" onclick="generateExecutiveReport()">📥 Jana</button><button class="btn btn-secondary btn-sm" onclick="exportOperationsCSV()">📥 CSV</button></div></div>
+    <div class="card"><div class="card-header"><h3>📊 Laporan KPI</h3></div><div class="card-body"><p style="color:var(--gray-600);margin-bottom:16px;">Prestasi petunjuk utama mengikut operasi.</p><button class="btn btn-primary btn-sm" onclick="generateKPIReport()">📥 Jana</button><button class="btn btn-secondary btn-sm" onclick="exportKPICSV()">📥 CSV</button></div></div>
+    <div class="card"><div class="card-header"><h3>📋 Laporan Bahagian</h3></div><div class="card-body"><select class="form-control" id="reportDivision" style="margin-bottom:12px;">${divisions.map(d => `<option value="${d.id}">${d.name}</option>`).join('')}</select><button class="btn btn-primary btn-sm" onclick="generateDivisionReport()">📥 Jana</button></div></div>
+    <div class="card"><div class="card-header"><h3>📈 Laporan Bulanan</h3></div><div class="card-body"><p style="color:var(--gray-600);margin-bottom:16px;">Laporan kemajuan bulanan berdasarkan data semasa.</p><button class="btn btn-primary btn-sm" onclick="generateMonthlyReport()">📥 Jana</button></div></div>
+  </div>
+  <div class="card mt-4"><div class="card-header"><h3>Ringkasan Sistem</h3></div><div class="card-body">
+    <div class="info-grid">
+      <div class="info-item"><div class="info-label">Jumlah Operasi</div><div class="info-value">${stats.total}</div></div>
+      <div class="info-item"><div class="info-label">Purata Kemajuan</div><div class="info-value">${stats.avgProgress}%</div></div>
+      <div class="info-item"><div class="info-label">Jumlah KPI</div><div class="info-value">${(await db.getAllKPIs()).length}</div></div>
+      <div class="info-item"><div class="info-label">Laporan Lapangan</div><div class="info-value">${(await db.getFieldReports()).length}</div></div>
+      <div class="info-item"><div class="info-label">Program</div><div class="info-value">${(await db.getProgrammes()).length}</div></div>
+      <div class="info-item"><div class="info-label">Dijana Pada</div><div class="info-value">${now.toLocaleString('ms-MY')}</div></div>
+    </div>
+  </div></div>`;
+  
+  document.getElementById('pageContent').innerHTML = html;
 }
 
-function generateExecutiveReport() {
-  const stats = db.getDashboardStats();
+async function generateExecutiveReport() {
+  const stats = await db.getDashboardStats();
+  const ops = await db.getOperations();
   const now = new Date().toLocaleString('ms-MY');
-  const ops = db.getOperations();
-  
-  let report = `========================================\n`;
-  report += `LAPORAN EKSEKUTIF PRU16\n`;
-  report += `Sistem Pengurusan Operasi Pakatan Harapan\n`;
-  report += `Dijana: ${now}\n`;
-  report += `========================================\n\n`;
-  report += `RINGKASAN PRESTASI\n`;
-  report += `-----------------\n`;
-  report += `Jumlah Operasi: ${stats.total}\n`;
-  report += `Sedang Berjalan: ${stats.active}\n`;
-  report += `Selesai: ${stats.completed}\n`;
-  report += `Belum Mula: ${stats.pending}\n`;
-  report += `Terlewat: ${stats.delayed}\n`;
-  report += `Ditangguh: ${stats.on_hold}\n`;
-  report += `Purata Kemajuan: ${stats.avgProgress}%\n\n`;
-  
-  report += `PRESTASI MENGIKUT BAHAGIAN\n`;
-  report += `------------------------\n`;
-  stats.divisionStats.forEach(d => {
-    report += `${d.division_name}: ${d.progress}% (${d.completed}/${d.total} selesai)\n`;
-  });
-  
-  report += `\nSENARAI OPERASI\n`;
-  report += `---------------\n`;
-  ops.forEach(op => {
-    report += `${op.id}. [${statusLabel(op.status)}] ${op.name} - ${op.progress}%\n`;
-  });
-  
-  report += `\n--- TAMAT LAPORAN ---\n`;
-  
-  downloadTextFile(report, 'PRU16_Laporan_Eksekutif.txt');
-  showToast('success', 'Berjaya', 'Laporan eksekutif telah dimuat turun.');
+  let r = `========================================\nLAPORAN EKSEKUTIF PRU16\nSistem Pengurusan Operasi Pakatan Harapan\nDijana: ${now}\n========================================\n\nRINGKASAN PRESTASI\n-----------------\nJumlah Operasi: ${stats.total}\nSedang Berjalan: ${stats.active}\nSelesai: ${stats.completed}\nBelum Mula: ${stats.pending}\nTerlewat: ${stats.delayed}\nPurata Kemajuan: ${stats.avgProgress}%\n\nPRESTASI MENGIKUT BAHAGIAN\n------------------------\n`;
+  stats.divisionStats.forEach(d => { r += `${d.division_name}: ${d.progress}% (${d.completed}/${d.total} selesai)\n`; });
+  r += `\nSENARAI OPERASI\n---------------\n`;
+  ops.forEach(op => { r += `${op.id}. [${statusLabel(op.status)}] ${op.name} - ${op.progress}%\n`; });
+  r += `\n--- TAMAT LAPORAN ---\n`;
+  downloadTextFile(r, 'PRU16_Laporan_Eksekutif.txt');
+  showToast('success', 'Berjaya', 'Laporan dimuat turun.');
 }
 
-function generateKPIReport() {
-  const allKPIs = db.getAllKPIs();
+async function generateKPIReport() {
+  const allKPIs = await db.getAllKPIs();
   const now = new Date().toLocaleString('ms-MY');
-  
-  let report = `========================================\n`;
-  report += `LAPORAN KPI PRU16\n`;
-  report += `Dijana: ${now}\n`;
-  report += `========================================\n\n`;
-  
-  if (allKPIs.length === 0) {
-    report += `Tiada KPI direkodkan dalam sistem.\n`;
-  } else {
-    allKPIs.forEach(kpi => {
-      const pct = kpi.achievement_pct || 0;
-      report += `${kpi.operation_name}\n`;
-      report += `  KPI: ${kpi.name}\n`;
-      report += `  Pencapaian: ${kpi.actual_value || 0} / ${kpi.target_value} ${kpi.unit || ''} (${pct}%)\n`;
-      report += `  Frekuensi: ${kpi.frequency || '-'}\n\n`;
-    });
-  }
-  
-  report += `--- TAMAT LAPORAN ---\n`;
-  downloadTextFile(report, 'PRU16_Laporan_KPI.txt');
-  showToast('success', 'Berjaya', 'Laporan KPI telah dimuat turun.');
+  let r = `========================================\nLAPORAN KPI PRU16\nDijana: ${now}\n========================================\n\n`;
+  if (allKPIs.length === 0) { r += 'Tiada KPI direkodkan.\n'; }
+  else { allKPIs.forEach(kpi => { const pct = kpi.achievement_pct || 0; r += `${kpi.operation_name}\n  KPI: ${kpi.name}\n  Pencapaian: ${kpi.actual_value||0} / ${kpi.target_value} ${kpi.unit||''} (${pct}%)\n  Frekuensi: ${kpi.frequency||'-'}\n\n`; }); }
+  r += `--- TAMAT LAPORAN ---\n`;
+  downloadTextFile(r, 'PRU16_Laporan_KPI.txt');
+  showToast('success', 'Berjaya', 'Laporan KPI dimuat turun.');
 }
 
-function exportKPICSV() {
-  const allKPIs = db.getAllKPIs();
+async function exportKPICSV() {
+  const allKPIs = await db.getAllKPIs();
   const headers = 'Operasi,KPI,Unit,Sasaran,Pencapaian,Peratusan,Frekuensi,PIC\n';
   const rows = allKPIs.map(k => `"${k.operation_name}","${k.name}","${k.unit||''}",${k.target_value},${k.actual_value||0},${k.achievement_pct||0},"${k.frequency||''}","${k.responsible_person||''}"`).join('\n');
-  const csv = '\ufeff' + headers + rows;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = 'PRU16_KPI.csv';
-  link.click();
-  showToast('success', 'Berjaya', 'Fail CSV KPI telah dimuat turun.');
+  const blob = new Blob(['\ufeff' + headers + rows], {type:'text/csv;charset=utf-8;'});
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'PRU16_KPI.csv'; link.click();
+  showToast('success', 'Berjaya', 'CSV KPI dimuat turun.');
 }
 
-function generateDivisionReport() {
+async function generateDivisionReport() {
   const divId = parseInt(document.getElementById('reportDivision').value);
-  const div = db.getDivisions().find(d => d.id === divId);
+  const divisions = await db.getDivisions();
+  const div = divisions.find(d => d.id === divId);
   if (!div) return;
-  const ops = db.getOperations({ division_id: divId });
+  const ops = await db.getOperations({ division_id: divId });
   const now = new Date().toLocaleString('ms-MY');
-  
-  let report = `========================================\n`;
-  report += `LAPORAN BAHAGIAN: ${div.name}\n`;
-  report += `Dijana: ${now}\n`;
-  report += `========================================\n\n`;
-  
   const completed = ops.filter(o => o.status === 'completed').length;
   const inProgress = ops.filter(o => o.status === 'in_progress').length;
   const avgProgress = ops.length > 0 ? Math.round(ops.reduce((s,o) => s+o.progress, 0) / ops.length) : 0;
-  
-  report += `Jumlah Operasi: ${ops.length}\n`;
-  report += `Selesai: ${completed}\n`;
-  report += `Sedang Berjalan: ${inProgress}\n`;
-  report += `Purata Kemajuan: ${avgProgress}%\n\n`;
-  report += `OPERASI:\n`;
-  ops.forEach(op => {
-    report += `  ${op.id}. [${statusLabel(op.status)}] ${op.name} - ${op.progress}% (${op.operator_name || 'Tiada pelaksana'})\n`;
-  });
-  
-  report += `\n--- TAMAT LAPORAN ---\n`;
-  downloadTextFile(report, `PRU16_${div.code}_Laporan.txt`);
-  showToast('success', 'Berjaya', `Laporan ${div.name} telah dimuat turun.`);
+  let r = `========================================\nLAPORAN BAHAGIAN: ${div.name}\nDijana: ${now}\n========================================\n\nJumlah Operasi: ${ops.length}\nSelesai: ${completed}\nSedang Berjalan: ${inProgress}\nPurata Kemajuan: ${avgProgress}%\n\nOPERASI:\n`;
+  ops.forEach(op => { r += `  ${op.id}. [${statusLabel(op.status)}] ${op.name} - ${op.progress}% (${op.operator_name || 'Tiada'})\n`; });
+  r += `\n--- TAMAT LAPORAN ---\n`;
+  downloadTextFile(r, `PRU16_${div.code}_Laporan.txt`);
+  showToast('success', 'Berjaya', `Laporan ${div.name} dimuat turun.`);
 }
 
-function generateMonthlyReport() {
-  const stats = db.getDashboardStats();
+async function generateMonthlyReport() {
+  const stats = await db.getDashboardStats();
   const now = new Date();
-  const month = now.toLocaleString('ms-MY', { month: 'long', year: 'numeric' });
-  
-  let report = `========================================\n`;
-  report += `LAPORAN BULANAN PRU16\n`;
-  report += `${month}\n`;
-  report += `Dijana: ${now.toLocaleString('ms-MY')}\n`;
-  report += `========================================\n\n`;
-  report += `PRESTASI KESELURUHAN\n`;
-  report += `Purata Kemajuan: ${stats.avgProgress}%\n`;
-  report += `Operasi Selesai: ${stats.completed}/${stats.total}\n`;
-  report += `Operasi Aktif: ${stats.active}\n`;
-  report += `Perlu Perhatian: ${stats.needsAttention}\n\n`;
-  report += `STATUS:\n`;
-  report += `  Belum Mula: ${stats.statusCounts.not_started}\n`;
-  report += `  Sedang Berjalan: ${stats.statusCounts.in_progress}\n`;
-  report += `  Selesai: ${stats.statusCounts.completed}\n`;
-  report += `  Terlewat: ${stats.statusCounts.delayed}\n`;
-  report += `  Ditangguh: ${stats.statusCounts.on_hold}\n\n`;
-  report += `--- TAMAT LAPORAN ---\n`;
-  
-  downloadTextFile(report, `PRU16_Laporan_Bulanan_${month.replace(/ /g,'_')}.txt`);
-  showToast('success', 'Berjaya', 'Laporan bulanan telah dimuat turun.');
+  const month = now.toLocaleString('ms-MY', {month:'long', year:'numeric'});
+  let r = `========================================\nLAPORAN BULANAN PRU16\n${month}\nDijana: ${now.toLocaleString('ms-MY')}\n========================================\n\nPRESTASI KESELURUHAN\nPurata Kemajuan: ${stats.avgProgress}%\nOperasi Selesai: ${stats.completed}/${stats.total}\nOperasi Aktif: ${stats.active}\nPerlu Perhatian: ${stats.needsAttention}\n\nSTATUS:\n  Belum Mula: ${stats.statusCounts.not_started}\n  Sedang Berjalan: ${stats.statusCounts.in_progress}\n  Selesai: ${stats.statusCounts.completed}\n  Terlewat: ${stats.statusCounts.delayed}\n  Ditangguh: ${stats.statusCounts.on_hold}\n\n--- TAMAT LAPORAN ---\n`;
+  downloadTextFile(r, `PRU16_Laporan_Bulanan_${month.replace(/ /g,'_')}.txt`);
+  showToast('success', 'Berjaya', 'Laporan bulanan dimuat turun.');
 }
 
 function downloadTextFile(content, filename) {
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  link.click();
+  const blob = new Blob([content], {type:'text/plain;charset=utf-8'});
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click();
 }
 
 // ============================================================
 // NOTIFICATIONS
 // ============================================================
-function renderNotifications() {
-  const container = document.getElementById('pageContent');
-  const notifs = db.getNotifications();
+async function renderNotifications() {
+  const notifs = await db.getNotifications();
   const unread = notifs.filter(n => !n.read).length;
+  
+  document.getElementById('pageTitle').textContent = 'Notifikasi';
+  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Notifikasi</span>';
   
   let html = `
   <div class="page-header">
-    <div>
-      <h2>Notifikasi</h2>
-      <p>${unread} belum dibaca · ${notifs.length} jumlah</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="markAllNotifRead()">✅ Tandakan Semua Dibaca</button>
-      <button class="btn btn-danger btn-sm" onclick="clearNotifs()">🗑️ Kosongkan</button>
-    </div>
+    <div><h2>Notifikasi</h2><p>${unread} belum dibaca · ${notifs.length} jumlah</p></div>
+    <div class="page-actions"><button class="btn btn-primary btn-sm" onclick="markAllNotifRead()">✅ Semua Dibaca</button><button class="btn btn-danger btn-sm" onclick="clearNotifs()">🗑️ Kosongkan</button></div>
   </div>
-  
-  <div class="card">
-    <div class="card-body" style="padding:0;">`;
+  <div class="card"><div class="card-body" style="padding:0;">`;
   
   if (notifs.length > 0) {
+    const icons = { system:'ℹ️', warning:'⚠️', status_change:'🔄', field_report:'📝', info:'ℹ️' };
     notifs.forEach(n => {
-      const icons = { system: 'ℹ️', warning: '⚠️', status_change: '🔄', field_report: '📝', info: 'ℹ️' };
-      const severityColors = { info: '', warning: 'var(--yellow-light)', success: 'var(--green-light)', critical: 'var(--red-light)' };
       html += `<div class="notif-item ${n.read ? '' : 'unread'}" onclick="${n.read ? '' : `markNotifRead(${n.id})`}">
-        <div class="notif-icon">${icons[n.type] || 'ℹ️'}</div>
-        <div class="notif-content">
-          <div class="notif-title">${escapeHtml(n.title)}</div>
-          <div class="notif-message">${escapeHtml(n.message)}</div>
-          <div class="notif-time">${timeAgo(new Date(n.created_at))}</div>
-        </div>
+        <div class="notif-icon">${icons[n.type]||'ℹ️'}</div>
+        <div class="notif-content"><div class="notif-title">${escapeHtml(n.title)}</div><div class="notif-message">${escapeHtml(n.message)}</div><div class="notif-time">${timeAgo(n.created_at)}</div></div>
         <div style="font-size:11px;color:var(--gray-400);">${n.read ? '' : '● Baru'}</div>
       </div>`;
     });
   } else {
-    html += `<div class="empty-state"><div class="empty-icon">🔔</div><h3>Tiada Notifikasi</h3><p>Semua notifikasi akan dipaparkan di sini.</p></div>`;
+    html += `<div class="empty-state"><div class="empty-icon">🔔</div><h3>Tiada Notifikasi</h3></div>`;
   }
   
   html += `</div></div>`;
-  container.innerHTML = html;
-  document.getElementById('pageTitle').textContent = 'Notifikasi';
-  document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Notifikasi</span>';
-  updateNotifBadge();
+  document.getElementById('pageContent').innerHTML = html;
+  await updateNotifBadge();
 }
 
-function markNotifRead(id) {
-  db.markNotificationRead(id);
-  renderNotifications();
+async function markNotifRead(id) {
+  await db.markNotificationRead(id);
+  await renderNotifications();
 }
 
-function markAllNotifRead() {
-  db.markAllNotificationsRead();
-  showToast('info', 'Berjaya', 'Semua notifikasi ditandakan dibaca.');
-  renderNotifications();
+async function markAllNotifRead() {
+  await db.markAllNotificationsRead();
+  showToast('info', 'Berjaya', 'Semua ditandakan dibaca.');
+  await renderNotifications();
 }
 
-function clearNotifs() {
+async function clearNotifs() {
   if (confirm('Kosongkan semua notifikasi?')) {
-    db.clearNotifications();
-    showToast('info', 'Dikosongkan', 'Semua notifikasi telah dipadam.');
-    renderNotifications();
+    await db.clearNotifications();
+    showToast('info', 'Dikosongkan', 'Semua notifikasi dipadam.');
+    await renderNotifications();
   }
 }
 
-function updateNotifBadge() {
-  const count = db.getUnreadCount();
-  const badge = document.getElementById('notifBadge');
-  const dot = document.getElementById('notifDot');
-  if (badge) badge.textContent = count;
-  if (dot) dot.style.display = count > 0 ? 'block' : 'none';
+async function updateNotifBadge() {
+  try {
+    const count = await db.getUnreadCount();
+    const badge = document.getElementById('notifBadge');
+    const dot = document.getElementById('notifDot');
+    if (badge) badge.textContent = count;
+    if (dot) dot.style.display = count > 0 ? 'block' : 'none';
+  } catch(e) { /* silent */ }
 }
 
 // ============================================================
 // USERS
 // ============================================================
-function renderUsers() {
-  const container = document.getElementById('pageContent');
-  const users = db.getUsers();
+async function renderUsers() {
+  const users = await db.getUsers();
+  const roleLabels = { super_admin:'Super Administrator', leadership:'Kepimpinan', project_owner:'Project Owner', operator:'Operator', administrator:'Pentadbir' };
   
-  const roleLabels = {
-    super_admin: 'Super Administrator',
-    leadership: 'Kepimpinan',
-    project_owner: 'Project Owner',
-    operator: 'Operator',
-    administrator: 'Pentadbir'
-  };
-  
-  let html = `
-  <div class="page-header">
-    <div>
-      <h2>Pengurusan Pengguna</h2>
-      <p>${users.length} pengguna berdaftar</p>
-    </div>
-    <div class="page-actions">
-      <button class="btn btn-primary btn-sm" onclick="showAddUser()">+ Tambah Pengguna</button>
-    </div>
-  </div>
-  
-  <div class="card">
-    <div class="card-body">
-      <table class="data-table">
-        <thead><tr><th>Nama</th><th>Nama Pengguna</th><th>Emel</th><th>Peranan</th><th>Tindakan</th></tr></thead>
-        <tbody>`;
-  
-  users.forEach(u => {
-    html += `<tr>
-      <td><div style="display:flex;align-items:center;gap:8px;"><div class="user-avatar" style="width:32px;height:32px;font-size:12px;background:var(--primary-bg);color:var(--primary);border-radius:50%;display:flex;align-items:center;justify-content:center;">${u.avatar || u.name.charAt(0)}</div><span style="font-weight:500;">${escapeHtml(u.name)}</span></div></td>
-      <td>${escapeHtml(u.username)}</td>
-      <td>${escapeHtml(u.email || '-')}</td>
-      <td><span class="status-badge status-in_progress" style="background:var(--primary-bg);color:var(--primary);">${roleLabels[u.role] || u.role}</span></td>
-      <td>
-        <button class="btn btn-ghost btn-sm" onclick="showEditUser(${u.id})">✏️</button>
-        ${u.role !== 'super_admin' ? `<button class="btn btn-ghost btn-sm" onclick="deleteUser(${u.id})">🗑️</button>` : ''}
-      </td>
-    </tr>`;
-  });
-  
-  html += `</tbody></table>
-    </div>
-  </div>
-  
-  <div class="card mt-4">
-    <div class="card-header"><h3>Kebenaran Mengikut Peranan</h3></div>
-    <div class="card-body">
-      <table class="data-table">
-        <thead><tr><th>Modul</th><th>Super Admin</th><th>Kepimpinan</th><th>Project Owner</th><th>Operator</th><th>Pentadbir</th></tr></thead>
-        <tbody>
-          <tr><td>Dashboard</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-          <tr><td>Operasi (Lihat)</td><td>✅</td><td>✅</td><td>✅ (Diri)</td><td>✅ (Diri)</td><td>✅</td></tr>
-          <tr><td>Operasi (Kemas Kini)</td><td>✅</td><td>❌</td><td>✅ (Diri)</td><td>❌</td><td>✅</td></tr>
-          <tr><td>Program</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-          <tr><td>Laporan Lapangan</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-          <tr><td>KPI</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td><td>✅</td></tr>
-          <tr><td>Laporan</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td><td>✅</td></tr>
-          <tr><td>Pengguna</td><td>✅</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
-          <tr><td>Tetapan</td><td>✅</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>`;
-  
-  container.innerHTML = html;
   document.getElementById('pageTitle').textContent = 'Pengguna';
   document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Pengguna</span>';
-}
-
-function showAddUser() {
-  showModal('Tambah Pengguna Baru', `
-    <div class="form-row">
-      <div class="form-group"><label>Nama</label><input class="form-control" id="f_user_name" placeholder="Nama penuh"></div>
-      <div class="form-group"><label>Nama Pengguna</label><input class="form-control" id="f_user_uname" placeholder="username"></div>
-    </div>
-    <div class="form-row">
-      <div class="form-group"><label>Emel</label><input class="form-control" type="email" id="f_user_email" placeholder="email@ph.gov.my"></div>
-      <div class="form-group"><label>Kata Laluan</label><input class="form-control" type="password" id="f_user_pwd" placeholder="Min 6 aksara"></div>
-    </div>
-    <div class="form-group"><label>Peranan</label>
-      <select class="form-control" id="f_user_role">
-        <option value="leadership">Kepimpinan</option>
-        <option value="project_owner">Project Owner</option>
-        <option value="operator">Operator</option>
-        <option value="administrator">Pentadbir</option>
-      </select>
-    </div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveNewUser()">Simpan</button>
-  `);
-}
-
-function saveNewUser() {
-  const data = {
-    name: document.getElementById('f_user_name').value,
-    username: document.getElementById('f_user_uname').value,
-    email: document.getElementById('f_user_email').value,
-    password: document.getElementById('f_user_pwd').value,
-    role: document.getElementById('f_user_role').value,
-    avatar: (document.getElementById('f_user_name').value || '').split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase()
-  };
-  if (!data.name || !data.username || !data.password) { showToast('error', 'Ralat', 'Sila isi semua ruangan.'); return; }
-  if (data.password.length < 6) { showToast('error', 'Ralat', 'Kata laluan minimum 6 aksara.'); return; }
-  db.createUser(data);
-  closeModal();
-  showToast('success', 'Berjaya', `Pengguna ${data.name} telah ditambah.`);
-  renderUsers();
+  
+  let html = `
+  <div class="page-header"><div><h2>Pengurusan Pengguna</h2><p>${users.length} pengguna berdaftar</p></div></div>
+  <div class="card"><div class="card-body">
+    <table class="data-table"><thead><tr><th>Nama</th><th>Nama Pengguna</th><th>Emel</th><th>Peranan</th><th>Tindakan</th></tr></thead><tbody>`;
+  
+  users.forEach(u => {
+    html += `<tr><td><div style="display:flex;align-items:center;gap:8px;"><div class="user-avatar" style="width:32px;height:32px;font-size:12px;background:var(--primary-bg);color:var(--primary);border-radius:50%;display:flex;align-items:center;justify-content:center;">${u.avatar || u.name.charAt(0)}</div><span style="font-weight:500;">${escapeHtml(u.name)}</span></div></td><td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.email||'-')}</td><td><span class="status-badge status-in_progress" style="background:var(--primary-bg);color:var(--primary);">${roleLabels[u.role]||u.role}</span></td><td><button class="btn btn-ghost btn-sm" onclick="showEditUser('${u.id}')">✏️</button>${u.role!=='super_admin'?`<button class="btn btn-ghost btn-sm" onclick="deleteUser('${u.id}')">🗑️</button>`:''}</td></tr>`;
+  });
+  
+  html += `</tbody></table></div></div>
+  <div class="card mt-4"><div class="card-header"><h3>Kebenaran Mengikut Peranan</h3></div><div class="card-body"><table class="data-table"><thead><tr><th>Modul</th><th>Super Admin</th><th>Kepimpinan</th><th>Project Owner</th><th>Operator</th><th>Pentadbir</th></tr></thead><tbody>
+    <tr><td>Dashboard</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+    <tr><td>Operasi (Lihat)</td><td>✅</td><td>✅</td><td>✅ (Diri)</td><td>✅ (Diri)</td><td>✅</td></tr>
+    <tr><td>Operasi (Kemas Kini)</td><td>✅</td><td>❌</td><td>✅ (Diri)</td><td>❌</td><td>✅</td></tr>
+    <tr><td>Program</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+    <tr><td>Laporan Lapangan</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+    <tr><td>KPI</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td><td>✅</td></tr>
+    <tr><td>Laporan</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td><td>✅</td></tr>
+    <tr><td>Pengguna</td><td>✅</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+    <tr><td>Tetapan</td><td>✅</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+  </tbody></table></div></div>`;
+  
+  document.getElementById('pageContent').innerHTML = html;
 }
 
 function showEditUser(id) {
-  const user = db.getUser(id);
-  if (!user) return;
   showModal('Edit Pengguna', `
-    <div class="form-row">
-      <div class="form-group"><label>Nama</label><input class="form-control" id="f_user_name" value="${escapeHtml(user.name)}"></div>
-      <div class="form-group"><label>Emel</label><input class="form-control" id="f_user_email" value="${escapeHtml(user.email||'')}"></div>
-    </div>
-    <div class="form-group"><label>Peranan</label>
-      <select class="form-control" id="f_user_role">
-        <option value="super_admin" ${user.role==='super_admin'?'selected':''}>Super Admin</option>
-        <option value="leadership" ${user.role==='leadership'?'selected':''}>Kepimpinan</option>
-        <option value="project_owner" ${user.role==='project_owner'?'selected':''}>Project Owner</option>
-        <option value="operator" ${user.role==='operator'?'selected':''}>Operator</option>
-        <option value="administrator" ${user.role==='administrator'?'selected':''}>Pentadbir</option>
-      </select>
-    </div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-primary btn-sm" onclick="saveEditUser(${id})">Simpan</button>
-  `);
+    <div class="form-group"><label>Peranan</label><select class="form-control" id="f_user_role">
+      <option value="leadership">Kepimpinan</option>
+      <option value="project_owner">Project Owner</option>
+      <option value="operator">Operator</option>
+      <option value="administrator">Pentadbir</option>
+    </select></div>
+  `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveEditUser('${id}')">Simpan</button>`);
 }
 
-function saveEditUser(id) {
-  db.updateUser(id, {
-    name: document.getElementById('f_user_name').value,
-    email: document.getElementById('f_user_email').value,
-    role: document.getElementById('f_user_role').value
-  });
+async function saveEditUser(id) {
+  await db.updateUser(id, { role: document.getElementById('f_user_role').value });
   closeModal();
   showToast('success', 'Berjaya', 'Pengguna dikemaskini.');
-  renderUsers();
+  await renderUsers();
 }
 
-function deleteUser(id) {
+async function deleteUser(id) {
   if (confirm('Padam pengguna ini?')) {
-    db.deleteUser(id);
-    showToast('info', 'Dipadam', 'Pengguna telah dipadam.');
-    renderUsers();
+    await db.deleteUser(id);
+    showToast('info', 'Dipadam', 'Pengguna dipadam.');
+    await renderUsers();
   }
 }
 
 // ============================================================
 // SETTINGS
 // ============================================================
-function renderSettings() {
-  const container = document.getElementById('pageContent');
-  const stats = db.getDashboardStats();
-  
-  let html = `
-  <div class="page-header">
-    <div>
-      <h2>Tetapan Sistem</h2>
-      <p>Konfigurasi dan pengurusan sistem</p>
-    </div>
-  </div>
-  
-  <div class="settings-section">
-    <h3>📊 Maklumat Sistem</h3>
-    <div class="card">
-      <div class="card-body">
-        <div class="info-grid">
-          <div class="info-item"><div class="info-label">Nama Sistem</div><div class="info-value">PRU16 Operations Management System</div></div>
-          <div class="info-item"><div class="info-label">Versi</div><div class="info-value">1.0.0</div></div>
-          <div class="info-item"><div class="info-label">Pangkalan Data</div><div class="info-value">localStorage (${new Blob([localStorage.getItem('pru16_dashboard_db')||'']).size} bytes)</div></div>
-          <div class="info-item"><div class="info-label">Status</div><div class="info-value"><span class="status-badge status-completed"><span class="status-dot"></span>Berfungsi</span></div></div>
-          <div class="info-item"><div class="info-label">Log Audit</div><div class="info-value">${db.auditLogs.length} entri</div></div>
-          <div class="info-item"><div class="info-label">Notifikasi</div><div class="info-value">${db.notifications.length} jumlah (${db.getUnreadCount()} belum dibaca)</div></div>
-        </div>
-      </div>
-    </div>
-  </div>
-  
-  <div class="settings-section">
-    <h3>⚙️ Tindakan Sistem</h3>
-    <div class="card">
-      <div class="card-body">
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
-          <div style="padding:16px;background:var(--gray-50);border-radius:var(--radius);text-align:center;">
-            <div style="font-size:24px;margin-bottom:8px;">🔄</div>
-            <h4 style="font-size:14px;margin-bottom:8px;">Set Semula Data</h4>
-            <p style="font-size:12px;color:var(--gray-500);margin-bottom:12px;">Padam semua data dan muat semula data asal 32 operasi.</p>
-            <button class="btn btn-danger btn-sm" onclick="resetSystemData()">⚠️ Set Semula</button>
-          </div>
-          <div style="padding:16px;background:var(--gray-50);border-radius:var(--radius);text-align:center;">
-            <div style="font-size:24px;margin-bottom:8px;">📦</div>
-            <h4 style="font-size:14px;margin-bottom:8px;">Eksport Data Penuh</h4>
-            <p style="font-size:12px;color:var(--gray-500);margin-bottom:12px;">Eksport keseluruhan pangkalan data ke fail JSON.</p>
-            <button class="btn btn-primary btn-sm" onclick="exportFullDatabase()">📥 Eksport</button>
-          </div>
-          <div style="padding:16px;background:var(--gray-50);border-radius:var(--radius);text-align:center;">
-            <div style="font-size:24px;margin-bottom:8px;">📄</div>
-            <h4 style="font-size:14px;margin-bottom:8px;">Dokumentasi Sistem</h4>
-            <p style="font-size:12px;color:var(--gray-500);margin-bottom:12px;">Muat turun dokumentasi ringkas sistem.</p>
-            <button class="btn btn-secondary btn-sm" onclick="showToast('info','Makluman','Dokumentasi disediakan dalam repositori sistem.')">Lihat</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  
-  <div class="settings-section">
-    <h3>🔒 Keselamatan</h3>
-    <div class="card">
-      <div class="card-body">
-        <p style="font-size:14px;color:var(--gray-600);margin-bottom:16px;">Sistem ini menggunakan localStorage untuk penyimpanan data. Untuk kegunaan produksi, sistem perlu disambungkan ke pangkalan data pelayan (Supabase/PostgreSQL) dengan:</p>
-        <ul style="font-size:14px;color:var(--gray-600);line-height:2;">
-          <li>✅ Authentication berasaskan JWT</li>
-          <li>✅ Role-based access control (RBAC)</li>
-          <li>✅ Audit logs for all operations</li>
-          <li>✅ Encrypted data transmission</li>
-          <li>✅ Input validation dan sanitization</li>
-          <li>✅ Secure session management</li>
-          <li>⏳ Backup dan recovery procedures</li>
-        </ul>
-      </div>
-    </div>
-  </div>`;
-  
-  container.innerHTML = html;
+async function renderSettings() {
   document.getElementById('pageTitle').textContent = 'Tetapan';
   document.getElementById('breadcrumb').innerHTML = '<a href="#" onclick="navigate(\'dashboard\')">Dashboard</a> &gt; <span>Tetapan</span>';
-}
-
-function resetSystemData() {
-  showModal('Set Semula Data Sistem', `
-    <div style="text-align:center;padding:16px;">
-      <div style="font-size:48px;margin-bottom:16px;">⚠️</div>
-      <h3 style="font-size:18px;margin-bottom:8px;">Anda pasti ingin set semula?</h3>
-      <p style="color:var(--gray-600);font-size:14px;">Semua data yang telah dimasukkan (program, laporan, KPI, notifikasi) akan dipadam. Hanya 32 operasi asal akan dikekalkan.</p>
-      <p style="color:var(--red);font-size:13px;margin-top:8px;">Tindakan ini tidak boleh dibatalkan.</p>
-    </div>
-  `, `
-    <button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button>
-    <button class="btn btn-danger btn-sm" onclick="closeModal();doReset()">Ya, Set Semula</button>
-  `);
-}
-
-function doReset() {
-  db.resetDatabase();
-  showToast('success', 'Berjaya', 'Data sistem telah diset semula.');
-  handleRoute();
-}
-
-function exportFullDatabase() {
-  const data = localStorage.getItem('pru16_dashboard_db');
-  if (!data) { showToast('error', 'Ralat', 'Tiada data untuk dieksport.'); return; }
-  const blob = new Blob([data], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `PRU16_Database_Backup_${new Date().toISOString().slice(0,10)}.json`;
-  link.click();
-  showToast('success', 'Berjaya', 'Pangkalan data telah dieksport.');
+  
+  let html = `
+  <div class="page-header"><div><h2>Tetapan Sistem</h2><p>Konfigurasi dan pengurusan sistem</p></div></div>
+  <div class="settings-section"><h3>📊 Maklumat Sistem</h3>
+    <div class="card"><div class="card-body">
+      <div class="info-grid">
+        <div class="info-item"><div class="info-label">Nama Sistem</div><div class="info-value">PRU16 - Sistem Pengurusan Operasi</div></div>
+        <div class="info-item"><div class="info-label">Pangkalan Data</div><div class="info-value">Supabase PostgreSQL (apyxdipsbfzmueabknzs)</div></div>
+        <div class="info-item"><div class="info-label">Wilayah</div><div class="info-value">London (eu-west-2)</div></div>
+        <div class="info-item"><div class="info-label">Status</div><div class="info-value"><span class="status-badge status-completed"><span class="status-dot"></span>Berfungsi</span></div></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="settings-section"><h3>⚙️ Tindakan Sistem</h3>
+    <div class="card"><div class="card-body">
+      <p style="font-size:14px;color:var(--gray-600);margin-bottom:16px;">Data dikongsi oleh semua pengguna melalui pangkalan data Supabase. Sebarang perubahan akan kelihatan kepada semua pengguna.</p>
+    </div></div>
+  </div>
+  <div class="settings-section"><h3>🔒 Keselamatan</h3>
+    <div class="card"><div class="card-body">
+      <ul style="font-size:14px;color:var(--gray-600);line-height:2;">
+        <li>✅ Authentication melalui Supabase Auth</li>
+        <li>✅ Row Level Security (RLS) pada semua jadual</li>
+        <li>✅ Role-based access control (RBAC)</li>
+        <li>✅ Audit logs untuk semua operasi</li>
+        <li>✅ Data dikongsi secara langsung (real-time)</li>
+        <li>✅ SSL/HTTPS untuk semua komunikasi</li>
+      </ul>
+    </div></div>
+  </div>`;
+  
+  document.getElementById('pageContent').innerHTML = html;
 }
 
 // ============================================================
 // INIT
 // ============================================================
-function init() {
+async function init() {
   db.init();
-  state.currentUser = null;
   
-  // Check hash on load and change
+  // Check if already logged in via Supabase session
+  const session = await db.getCurrentSession();
+  if (session) {
+    state.currentUser = session;
+    document.getElementById('loginPage').style.display = 'none';
+    document.getElementById('appContainer').style.display = 'flex';
+    document.getElementById('sidebarUserName').textContent = session.name;
+    document.getElementById('sidebarUserRole').textContent = session.role.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
+    document.getElementById('sidebarAvatar').textContent = session.name.charAt(0);
+  }
+  
   window.addEventListener('hashchange', handleRoute);
   
-  // Auto-login for development (remove in production)
-  // Comment this out for production
-  setTimeout(() => {
-    if (!state.currentUser && window.location.hash) {
-      // User needs to login first - show login page
-    }
-  }, 100);
+  // If user is logged in, render the current route
+  if (state.currentUser) {
+    await handleRoute();
+  }
 }
 
-// Start the app
 document.addEventListener('DOMContentLoaded', init);
 </script>
 </body>
