@@ -17,7 +17,7 @@ declare -a USERS=(
   "admin|admin@ph.gov.my|admin123|Super Administrator|super_admin"
   "leadership|leadership@ph.gov.my|lead123|Pengerusi PH|leadership"
   "owner|owner@ph.gov.my|owner123|Pengarah Operasi|project_owner"
-  "operator|operator@ph.gov.my|op123|Ketua Jentera|operator"
+  "operator|operator@ph.gov.my|operator123|Ketua Jentera|operator"
   "adminstaff|adminstaff@ph.gov.my|staff123|Pentadbir Sistem|administrator"
 )
 
