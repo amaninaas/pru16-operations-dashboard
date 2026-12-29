@@ -1368,19 +1368,29 @@ async function renderUsers() {
   document.getElementById('pageContent').innerHTML = html;
 }
 
-function showEditUser(id) {
+async function showEditUser(id) {
+  const user = await db.getUser(id);
+  if (!user) return;
+  
   showModal('Edit Pengguna', `
+    <div class="form-group"><label>Nama</label><input class="form-control" id="f_user_name" value="${escapeHtml(user.name)}"></div>
+    <div class="form-group"><label>Emel</label><input class="form-control" type="email" id="f_user_email" value="${escapeHtml(user.email || '')}"></div>
     <div class="form-group"><label>Peranan</label><select class="form-control" id="f_user_role">
-      <option value="leadership">Kepimpinan</option>
-      <option value="project_owner">Project Owner</option>
-      <option value="operator">Operator</option>
-      <option value="administrator">Pentadbir</option>
+      <option value="leadership" ${user.role==='leadership'?'selected':''}>Kepimpinan</option>
+      <option value="project_owner" ${user.role==='project_owner'?'selected':''}>Project Owner</option>
+      <option value="operator" ${user.role==='operator'?'selected':''}>Operator</option>
+      <option value="administrator" ${user.role==='administrator'?'selected':''}>Pentadbir</option>
+      <option value="super_admin" ${user.role==='super_admin'?'selected':''}>Super Admin</option>
     </select></div>
   `, `<button class="btn btn-secondary btn-sm" onclick="closeModal()">Batal</button><button class="btn btn-primary btn-sm" onclick="saveEditUser('${id}')">Simpan</button>`);
 }
 
 async function saveEditUser(id) {
-  await db.updateUser(id, { role: document.getElementById('f_user_role').value });
+  const name = document.getElementById('f_user_name').value.trim();
+  const email = document.getElementById('f_user_email').value.trim();
+  const role = document.getElementById('f_user_role').value;
+  if (!name) { showToast('error', 'Ralat', 'Nama diperlukan.'); return; }
+  await db.updateUser(id, { name, email, role });
   closeModal();
   showToast('success', 'Berjaya', 'Pengguna dikemaskini.');
   await renderUsers();
