@@ -228,6 +228,8 @@ CREATE TABLE IF NOT EXISTS status_history (
 -- RLS POLICIES (drop & recreate to avoid duplicates)
 -- ============================================================
 DROP POLICY IF EXISTS "Authenticated users can read profiles" ON profiles;
+DROP POLICY IF EXISTS "Authenticated users can update profiles" ON profiles;
+DROP POLICY IF EXISTS "Authenticated users can insert profiles" ON profiles;
 DROP POLICY IF EXISTS "Authenticated users can read divisions" ON divisions;
 DROP POLICY IF EXISTS "Authenticated users can read campaign_types" ON campaign_types;
 DROP POLICY IF EXISTS "Authenticated users can read project_owners" ON project_owners;
@@ -248,6 +250,12 @@ DROP POLICY IF EXISTS "Authenticated full access status_history" ON status_histo
 
 CREATE POLICY "Authenticated users can read profiles"
   ON profiles FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "Authenticated users can update profiles"
+  ON profiles FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+CREATE POLICY "Authenticated users can insert profiles"
+  ON profiles FOR INSERT TO authenticated WITH CHECK (true);
 
 CREATE POLICY "Authenticated users can read divisions"
   ON divisions FOR SELECT TO authenticated USING (true);

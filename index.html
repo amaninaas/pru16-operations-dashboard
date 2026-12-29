@@ -1386,14 +1386,18 @@ async function showEditUser(id) {
 }
 
 async function saveEditUser(id) {
-  const name = document.getElementById('f_user_name').value.trim();
-  const email = document.getElementById('f_user_email').value.trim();
-  const role = document.getElementById('f_user_role').value;
-  if (!name) { showToast('error', 'Ralat', 'Nama diperlukan.'); return; }
-  await db.updateUser(id, { name, email, role });
-  closeModal();
-  showToast('success', 'Berjaya', 'Pengguna dikemaskini.');
-  await renderUsers();
+  try {
+    const name = document.getElementById('f_user_name').value.trim();
+    const email = document.getElementById('f_user_email').value.trim();
+    const role = document.getElementById('f_user_role').value;
+    if (!name) { showToast('error', 'Ralat', 'Nama diperlukan.'); return; }
+    await db.updateUser(id, { name, email, role });
+    closeModal();
+    showToast('success', 'Berjaya', 'Pengguna dikemaskini.');
+    await renderUsers();
+  } catch(e) {
+    showToast('error', 'Ralat', 'Gagal mengemaskini: ' + (e.message || 'Rizab kebenaran pangkalan data'));
+  }
 }
 
 async function deleteUser(id) {
